@@ -99,7 +99,7 @@ Then read that captcha type's page for required/optional params, extraction
 method, exact solution shape, and a worked example. The page is the authority
 for field names; cross-check them with get_task_parameters before creating a
 task and report any discrepancy; if a field is still unclear, the OpenAPI spec
-(https://api.capmonster.cloud/docs/swagger-ui/spec.js) is the last fallback. Don't fetch llms-full.txt as a routine
+(https://api.capmonster.cloud/openapi.json) is the last fallback. Don't fetch llms-full.txt as a routine
 shortcut.
 
 8. SOLVE THROUGH THE TWO MCP SERVERS

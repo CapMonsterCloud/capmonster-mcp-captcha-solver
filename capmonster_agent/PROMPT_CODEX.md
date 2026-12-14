@@ -126,7 +126,7 @@ After identifying the captcha:
 - The docs page is the authority for field names; use get_task_parameters to cross-check the task schema and report any discrepancy.
 - Do not fetch llms-full.txt as a routine shortcut.
 - If an exact parameter still needs verification, consult:
-  https://api.capmonster.cloud/docs/swagger-ui/spec.js
+  https://api.capmonster.cloud/openapi.json
 
 Follow the fetched workflow and the current per-type documentation. Validate extracted required fields before creating a task.
 
