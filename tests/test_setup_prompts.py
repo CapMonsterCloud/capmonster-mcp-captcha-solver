@@ -1,4 +1,4 @@
-"""The five setup prompts (PROMPT*.md) are written by hand for different clients.
+"""The six setup prompts (PROMPT*.md) are written by hand for different clients.
 
 They must not drift apart on the facts that decide how an agent behaves: where it reads the
 skill, which source wins for field names, how it validates, and how it uses `setup`.
@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 AGENT_DIR = Path(__file__).resolve().parent.parent / "capmonster_agent"
-PROMPTS = ["PROMPT.md", "PROMPT_JS.md", "PROMPT_GEMINI.md", "PROMPT_CLAUDE_CODE.md", "PROMPT_CODEX.md"]
+PROMPTS = ["PROMPT.md", "PROMPT_JS.md", "PROMPT_COMMON.md", "PROMPT_GEMINI.md", "PROMPT_CLAUDE_CODE.md", "PROMPT_CODEX.md"]
 # Clients that `capmonster-mcp setup --agent` can configure (ts/src/setup/types.ts CLIENT_IDS).
 SETUP_AGENTS = {"claude-code", "codex", "cursor", "vscode", "claude-desktop"}
 # Gemini CLI is not a setup target, so its prompt has no setup fast path.
@@ -83,6 +83,33 @@ def test_python_prompt_registers_uvx_and_says_so():
     body = text("PROMPT.md")
     assert "--runtime python" in body
     assert "--runtime python" not in text("PROMPT_JS.md")
+
+
+def test_old_runtime_prompts_stay_in_place():
+    # the landing page links to PROMPT.md (Python) and PROMPT_JS.md (npm): never delete or rename them
+    assert (AGENT_DIR / "PROMPT.md").exists() and (AGENT_DIR / "PROMPT_JS.md").exists()
+
+
+def test_common_install_prompt_chooses_the_runtime_itself():
+    body = text("PROMPT_COMMON.md")
+    # both launch commands and the python flag are there, npm is the default
+    assert "npx -y capmonster-mcp" in body and "uvx capmonster-mcp" in body
+    assert "--runtime python" in body
+    assert "npm (default)" in body
+    # the agent looks at the environment and says why it chose
+    assert "LOOK AT MY ENVIRONMENT" in body
+    assert "which version you chose and why" in body
+
+
+def test_common_install_prompt_is_safe_to_run_twice():
+    body = text("PROMPT_COMMON.md")
+    assert "IS IT ALREADY CONNECTED" in body  # an agent that already has the tools does not set up again
+    assert "--dry-run" in body  # checks first, writes nothing
+    assert "ask me to confirm before the real run" in body
+    # after a real setup the client must be restarted: the agent stops and the prompt is sent again
+    assert "restart the client completely" in body
+    assert "STOP" in body
+    assert "Do not call create_task" in body  # a paid call, never as part of the setup
 
 
 def test_gemini_prompt_has_no_setup_fast_path():
