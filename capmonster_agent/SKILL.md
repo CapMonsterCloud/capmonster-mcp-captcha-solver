@@ -352,7 +352,7 @@ required, or an enum value:
 1. **the per-type docs page** — field names, nesting, required/optional, the solution
    shape, and the procedure (how to extract each parameter, the worked example);
 2. `get_task_parameters` / the OpenAPI spec
-   (`https://api.capmonster.cloud/docs/swagger-ui/spec.js`) — a cross-check against typos
+   (`https://api.capmonster.cloud/openapi.json`) — a cross-check against typos
    and drift, and the fallback when the type has no docs page.
 
 Build the task from the docs page, then compare it with `get_task_parameters`. If they

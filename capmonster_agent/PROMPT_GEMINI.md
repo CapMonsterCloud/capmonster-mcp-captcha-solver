@@ -70,7 +70,7 @@ The capmonster MCP `get_docs(url)` tool fetches any CapMonster doc page (`docs.c
 
 ## 4. Full API spec
 
-Machine-readable contract: <https://api.capmonster.cloud/docs/swagger-ui/spec.js>
+Machine-readable contract: <https://api.capmonster.cloud/openapi.json>
 
 Use it if you don't have MCP access and need to call the REST API directly, or as the last fallback for a field the type's docs page and `get_task_parameters` leave unclear.
 

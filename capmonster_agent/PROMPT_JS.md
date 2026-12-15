@@ -63,7 +63,7 @@ I want to detect and solve a captcha using CapMonster Cloud. Set yourself up:
 4. FULL API SPEC — machine-readable contract, use it if you don't have MCP
    access and need to call the REST API directly, or as the last fallback for a
    field the type's docs page and get_task_parameters leave unclear:
-   https://api.capmonster.cloud/docs/swagger-ui/spec.js
+   https://api.capmonster.cloud/openapi.json
 
 5. VALIDATE THE SETUP before starting: confirm each capmonster tool responds
    (call get_supported_tasks and get_balance) and that get_docs can fetch

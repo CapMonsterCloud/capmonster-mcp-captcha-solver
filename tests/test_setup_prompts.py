@@ -36,7 +36,7 @@ def test_docs_page_is_the_authority_for_field_names(name):
     body = text(name)
     assert "authority for field names" in body
     assert "get_task_parameters" in body
-    assert "spec.js" in body  # the OpenAPI spec stays as the last fallback
+    assert "openapi.json" in body  # the OpenAPI spec stays as the last fallback
 
 
 @pytest.mark.parametrize("name", PROMPTS)
