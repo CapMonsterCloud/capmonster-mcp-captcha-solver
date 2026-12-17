@@ -13,11 +13,16 @@ from pydantic import Field
 from .config import AppSettings, warn_if_legacy_api_key
 from .middleware import ApiKeyMiddleware
 from .skill import (
+    SECTIONS,
+    SECTIONS_DESCRIPTION,
+    SKILL_SECTION_URI,
     SKILL_URI,
     get_prompt_def,
     load_instructions,
     load_skill,
+    load_skill_section,
     render_prompt,
+    skill_text,
 )
 
 OPENAPI_URL = "https://api.capmonster.cloud/docs/swagger-ui/spec.js"
@@ -129,8 +134,9 @@ mcp = FastMCP(settings.mcp_server_name, instructions=load_instructions())
     name="capmonster-mcp-skill",
     title="CapMonster skill (procedure for solving captchas)",
     description=(
-        "Step-by-step procedure for analyzing a captcha-protected page and "
-        "solving it with this server. Read it before the first captcha task."
+        "Core procedure for analyzing a captcha-protected page and solving it with "
+        "this server. Read it before the first captcha task; it says when to load "
+        "each section (skill://capmonster-mcp/<section>.md)."
     ),
     mime_type="text/markdown",
 )
@@ -138,16 +144,46 @@ def skill_resource() -> str:
     return load_skill()
 
 
-@mcp.tool(annotations=LOCAL_READ_ONLY_TOOL)
-async def get_skill() -> str:
-    """Return the full CapMonster skill (SKILL.md): the step-by-step procedure for
-    analyzing a captcha-protected page and solving it with this server.
+def _register_section_resource(section: str) -> None:
+    @mcp.resource(
+        SKILL_SECTION_URI.format(name=section),
+        name=f"capmonster-mcp-skill-{section}",
+        title=f"CapMonster skill section: {section}",
+        description=SECTIONS_DESCRIPTION[section],
+        mime_type="text/markdown",
+    )
+    def skill_section_resource() -> str:
+        return load_skill_section(section)
 
-    Read it before the first captcha task. It is the same text as the MCP resource
-    skill://capmonster-mcp/SKILL.md; use this tool if your client cannot read
-    resources. Needs no API key.
+
+for _section in SECTIONS:
+    _register_section_resource(_section)
+
+
+@mcp.tool(annotations=LOCAL_READ_ONLY_TOOL)
+async def get_skill(
+    section: str = Field(
+        default="",
+        description=(
+            "Empty: the core procedure. One of "
+            + ", ".join(SECTIONS)
+            + ": that section. 'all': the core and every section in one text."
+        ),
+    ),
+) -> str:
+    """Return the CapMonster skill: the step-by-step procedure for analyzing a
+    captcha-protected page and solving it with this server.
+
+    Read it before the first captcha task. Without arguments it returns the core
+    procedure; the core says when to load each section (get_skill with section=...).
+    section="all" returns everything in one text. The same texts are the MCP
+    resources skill://capmonster-mcp/SKILL.md and skill://capmonster-mcp/<section>.md;
+    use this tool if your client cannot read resources. Needs no API key.
     """
-    return load_skill()
+    try:
+        return skill_text(section)
+    except ValueError as err:
+        raise ToolError(str(err)) from err
 
 
 async def _api_post(path: str, body: dict) -> dict:

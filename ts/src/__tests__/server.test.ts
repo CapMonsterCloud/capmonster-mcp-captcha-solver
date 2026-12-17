@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -25,6 +25,9 @@ const SERVER = join(HERE, "..", "server.js");
 // Single source of the agent documents (repo root); dist/agent must be a byte-identical copy.
 const SOURCE_DIR = join(HERE, "..", "..", "..", "capmonster_agent");
 const SKILL_URI = "skill://capmonster-mcp/SKILL.md";
+const SECTIONS = ["proxies", "markers", "extraction", "injection", "code"];
+const sectionUri = (name: string) => `skill://capmonster-mcp/${name}.md`;
+const sectionFile = (name: string) => readFileSync(join(SOURCE_DIR, "skill", `${name}.md`), "utf-8");
 
 function baseEnv(extra: Record<string, string>): Record<string, string> {
   const env: Record<string, string> = {};
@@ -102,7 +105,8 @@ test("legacy CM_API_KEY: server starts and warns on stderr", async () => {
 // ─── M3: SKILL.md as resource, get_skill, instructions ──────────────────────
 
 test("packaged SKILL.md and INSTRUCTIONS.md are copies of the single source", () => {
-  for (const name of ["SKILL.md", "INSTRUCTIONS.md"]) {
+  const names = ["SKILL.md", "INSTRUCTIONS.md", "prompts.json", ...SECTIONS.map((n) => `skill/${n}.md`)];
+  for (const name of names) {
     const packaged = readFileSync(join(HERE, "..", "agent", name), "utf-8");
     const source = readFileSync(join(SOURCE_DIR, name), "utf-8");
     assert.equal(packaged, source, `${name} differs from capmonster_agent/${name}`);
@@ -128,6 +132,46 @@ test("skill resource is listed and readable", async () => {
   const res = await noKey.client.readResource({ uri: SKILL_URI });
   const skill = readFileSync(join(SOURCE_DIR, "SKILL.md"), "utf-8");
   assert.equal((res.contents[0] as { text: string }).text, skill);
+});
+
+test("section files are exactly the ones in the core's sections table; core stays small", () => {
+  const core = readFileSync(join(SOURCE_DIR, "SKILL.md"), "utf-8");
+  const named = [...core.matchAll(/^\| `([a-z]+)` \|/gm)].map((m) => m[1]).sort();
+  assert.deepEqual(named, [...SECTIONS].sort());
+  const onDisk = readdirSync(join(SOURCE_DIR, "skill"))
+    .filter((f) => f.endsWith(".md"))
+    .map((f) => f.replace(/\.md$/, ""))
+    .sort();
+  assert.deepEqual(onDisk, [...SECTIONS].sort());
+  assert.ok(Buffer.byteLength(core, "utf-8") < 30000);
+});
+
+test("section resources are listed and match their files", async () => {
+  const { resources } = await noKey.client.listResources();
+  const uris = resources.map((r) => r.uri);
+  for (const name of SECTIONS) {
+    assert.ok(uris.includes(sectionUri(name)), name);
+    const res = await noKey.client.readResource({ uri: sectionUri(name) });
+    assert.equal((res.contents[0] as { text: string }).text, sectionFile(name));
+  }
+});
+
+test("get_skill section returns the file, 'all' the documented concatenation", async () => {
+  const call = async (args: Record<string, string>) => {
+    const res = await noKey.client.callTool({ name: "get_skill", arguments: args });
+    assert.notEqual(res.isError, true);
+    return (res.content as Array<{ text: string }>)[0].text;
+  };
+  for (const name of SECTIONS) assert.equal(await call({ section: name }), sectionFile(name));
+  assert.equal(await call({ section: " Proxies " }), sectionFile("proxies"));
+  const core = readFileSync(join(SOURCE_DIR, "SKILL.md"), "utf-8");
+  assert.equal(await call({ section: "all" }), [core, ...SECTIONS.map(sectionFile)].join("\n\n---\n\n"));
+});
+
+test("get_skill rejects an unknown section", async () => {
+  const res = await noKey.client.callTool({ name: "get_skill", arguments: { section: "nope" } });
+  assert.equal(res.isError, true);
+  assert.match((res.content as Array<{ text: string }>)[0].text, /Unknown section 'nope'\. Available: proxies/);
 });
 
 test("get_skill returns the skill without an API key", async () => {

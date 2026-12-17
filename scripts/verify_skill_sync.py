@@ -19,7 +19,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE_DIR = ROOT / "capmonster_agent"
-FILES = ("SKILL.md", "INSTRUCTIONS.md", "prompts.json")
+SECTIONS = ("proxies", "markers", "extraction", "injection", "code")
+FILES = (
+    "SKILL.md",
+    "INSTRUCTIONS.md",
+    "prompts.json",
+    *(f"skill/{name}.md" for name in SECTIONS),
+)
 
 
 def sha256(data: bytes) -> str:
@@ -58,7 +64,7 @@ def main() -> int:
                 failures.append(f"{name}: missing in {label} package {path}")
                 continue
             status = "ok" if actual == expected else "MISMATCH"
-            print(f"{name:16} {label:6} {status}  {actual[:12]}")
+            print(f"{name:22} {label:6} {status}  {actual[:12]}")
             if actual != expected:
                 failures.append(f"{name}: {label} copy differs from source")
 
