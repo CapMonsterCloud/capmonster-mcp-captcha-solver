@@ -118,9 +118,10 @@ your understanding and proceed.
 
 Call `get_supported_tasks()` and load the list of supported task types into context.
 You will match whatever you see on the page against **this** list in Step 4, so you
-must have it before you look at the page. Note which entries are top-level types
-(e.g. `RecaptchaV2Task`, `TurnstileTask`) and which are `CustomTask` classes
-(e.g. `DataDome`, `Imperva`, `TenDI`) — see Step 5.
+must have it before you look at the page. The result has two lists: `top_level` (values
+for the task's `type`, e.g. `RecaptchaV2Task`, `TurnstileTask`) and `custom` (`CustomTask`
+classes, e.g. `DataDome`, `Imperva`, `TenDI`; a task for these is
+`{"type": "CustomTask", "class": "<name>", ...}`) — see Step 5.
 
 Do not proceed to Step 3 until you have the task-type list. If a setup check already called
 `get_supported_tasks` in this conversation (it may run before Step 1), that list counts; do not

@@ -47,6 +47,11 @@ I want to detect and solve a captcha using CapMonster Cloud. Set yourself up:
    page), finish with the skill's "Move the solve into the user's code" step. If I
    already give you the task type and parameters and no page analysis is needed,
    use the skill's no-browser path: the capmonster server alone, no patchright.
+   Use one User-Agent for the whole flow: get the current one with
+   get_actual_user_agent, set it in the browser before the first request, and also
+   pass it as `userAgent` in the task where the type accepts it. If the solution
+   returns its own `userAgent`, use that for every request that uses the token.
+   If I have my own browser or session, use my User-Agent instead. Never invent one.
 
 3. DOCS — the capmonster MCP's `get_docs(url)` tool fetches any CapMonster doc
    page (docs.capmonster.cloud / api.capmonster.cloud only). Start from the

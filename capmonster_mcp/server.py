@@ -450,9 +450,14 @@ async def get_balance(ctx: Context) -> str:
 
 
 @mcp.tool(annotations=READ_ONLY_TOOL)
-async def get_supported_tasks() -> list[str]:
+async def get_supported_tasks() -> dict:
     """List captcha task types supported by CapMonster, sourced from the OpenAPI spec.
-    """
+
+    Returns {"top_level": [...], "custom": [...]}:
+      - top_level: values for the task's `type` field (e.g. RecaptchaV2Task, TurnstileTask).
+      - custom: CustomTask classes. A task for one of these is
+        {"type": "CustomTask", "class": "<name>", ...}, not {"type": "<name>"}.
+    Pass either kind to get_task_parameters."""
     spec = _openapi_load_spec()
     schemas = spec["components"]["schemas"]
 
@@ -462,7 +467,7 @@ async def get_supported_tasks() -> list[str]:
     top_level = [t for t in task_mapping.keys() if t != "CustomTask"]
     custom = list(custom_mapping.keys())
 
-    return top_level + custom
+    return {"top_level": top_level, "custom": custom}
 
 
 @mcp.tool(annotations=READ_ONLY_TOOL)

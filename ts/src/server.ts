@@ -362,7 +362,13 @@ proxy) or if the task is still processing when \`timeout_seconds\` is reached
     {
       title: "List supported captcha task types",
       annotations: READ_ONLY_TOOL,
-      description: "List captcha task types supported by CapMonster, sourced from the OpenAPI spec.",
+      description: `List captcha task types supported by CapMonster, sourced from the OpenAPI spec.
+
+Returns {"top_level": [...], "custom": [...]}:
+  - top_level: values for the task's \`type\` field (e.g. RecaptchaV2Task, TurnstileTask).
+  - custom: CustomTask classes. A task for one of these is
+    {"type": "CustomTask", "class": "<name>", ...}, not {"type": "<name>"}.
+Pass either kind to get_task_parameters.`,
       inputSchema: {},
     },
     async () => {

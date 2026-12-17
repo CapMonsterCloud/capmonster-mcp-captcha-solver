@@ -1,6 +1,11 @@
 import { collectProperties, loadOpenApiSpec, resolveRef } from "./openapi.js";
 
-export async function getSupportedTasks(): Promise<string[]> {
+export interface SupportedTasks {
+  top_level: string[];
+  custom: string[];
+}
+
+export async function getSupportedTasks(): Promise<SupportedTasks> {
   const spec = await loadOpenApiSpec();
   const schemas = spec.components.schemas;
 
@@ -10,7 +15,7 @@ export async function getSupportedTasks(): Promise<string[]> {
   const topLevel = Object.keys(taskMapping).filter((t) => t !== "CustomTask");
   const custom = Object.keys(customMapping);
 
-  return [...topLevel, ...custom];
+  return { top_level: topLevel, custom };
 }
 
 export interface TaskParameters {

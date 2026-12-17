@@ -74,7 +74,7 @@ deprecated fallback and logs a warning to stderr.)
 
 ## Tools
 
-- `get_supported_tasks` — list captcha task types CapMonster supports (from the live OpenAPI spec).
+- `get_supported_tasks` — list captcha task types CapMonster supports (from the live OpenAPI spec), as `top_level` types and `CustomTask` classes.
 - `get_task_parameters(task_type)` — required/optional fields, variant notes, and the solution schema for a task type.
 - `get_docs(url, offset, limit, section)` — fetch a CapMonster doc page (`docs.capmonster.cloud`/`api.capmonster.cloud` only), with section-jump and pagination.
 - `create_task(task)` — submit a captcha task, returns a `taskId`.

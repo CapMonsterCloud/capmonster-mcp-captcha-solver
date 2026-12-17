@@ -219,7 +219,7 @@ If you use the 2Captcha `mcp-captcha-solver` project instead, remove its server 
 
 Once connected, your LLM will have access to the following tools:
 
-- `get_supported_tasks`: Lists captcha task types CapMonster supports, from the live OpenAPI spec.
+- `get_supported_tasks`: Lists captcha task types CapMonster supports, from the live OpenAPI spec, as `top_level` types and `CustomTask` classes.
 - `get_task_parameters(task_type)`: Required/optional fields, variant notes, and the solution
   schema for a task type.
 - `get_docs(url, offset, limit, section)`: Fetches a CapMonster documentation page

@@ -210,11 +210,10 @@ def test_openapi_collect_properties_nested_object():
 async def test_get_supported_tasks_returns_top_level_and_custom():
     with patch("capmonster_mcp.server._openapi_load_spec", return_value=MINIMAL_SPEC):
         tasks = await get_supported_tasks()
-    assert "RecaptchaV2Task" in tasks
-    assert "TurnstileTask" in tasks
-    assert "DataDome" in tasks
+    assert tasks["top_level"] == ["RecaptchaV2Task", "TurnstileTask"]
+    assert tasks["custom"] == ["DataDome"]
     # CustomTask itself should be excluded (it's the discriminator base, not a real task)
-    assert "CustomTask" not in tasks
+    assert "CustomTask" not in tasks["top_level"] + tasks["custom"]
 
 
 # ─── get_task_parameters ─────────────────────────────────────────────────────
