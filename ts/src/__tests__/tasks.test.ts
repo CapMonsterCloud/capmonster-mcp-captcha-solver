@@ -60,10 +60,8 @@ afterEach(() => {
 
 test("getSupportedTasks returns top-level and custom", async () => {
   const tasks = await getSupportedTasks();
-  assert.ok(tasks.includes("RecaptchaV2Task"));
-  assert.ok(tasks.includes("TurnstileTask"));
-  assert.ok(tasks.includes("DataDome"));
-  assert.ok(!tasks.includes("CustomTask"));
+  assert.deepEqual(tasks.top_level, ["RecaptchaV2Task", "TurnstileTask"]);
+  assert.deepEqual(tasks.custom, ["DataDome"]);
 });
 
 test("getTaskParameters: top-level type", async () => {
