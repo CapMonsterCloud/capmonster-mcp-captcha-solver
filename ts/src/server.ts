@@ -19,6 +19,7 @@ import {
 } from "./agent-docs.js";
 import { API_KEY_ENV, LEGACY_KEY_WARNING, loadSettings } from "./config.js";
 import { DOCS_ALLOWED_HOSTS, DOCS_CHUNK_SIZE, getDocs, ToolError } from "./docs.js";
+import { saveResult } from "./result-file.js";
 import { getSupportedTasks, getTaskParameters } from "./tasks.js";
 
 const require = createRequire(import.meta.url);
@@ -275,14 +276,26 @@ reCAPTCHA/Turnstile, nested \`domains[host].cookies.*\` for DataDome/Imperva,
 IMPORTANT: several types return a \`userAgent\` (or \`headers["User-Agent"]\`)
 inside the solution — the solved token is bound to it, so reuse that exact
 UA in the browser / subsequent requests when injecting (Cloudflare
-Challenge, FunCaptcha, AWS WAF, Binance, TenDI, Basilisk).`,
-      inputSchema: { task_id: z.number() },
+Challenge, FunCaptcha, AWS WAF, Binance, TenDI, Basilisk).
+
+Pass \`result_file\` (a path on this machine) to keep a long solution value,
+such as a multi-KB token, out of this response: the full result is written
+there as JSON (owner-only permissions) and the response carries the same
+dict with every string longer than 256 characters replaced by
+"<omitted: N chars, sha256:XXXXXXXX; full value in result_file>", plus the
+\`result_file\` path. Then give the same path as \`args_file\` to patchright's
+browser_evaluate / browser_run_code_unsafe, and the page code reads the
+value from \`args\` (e.g. \`args.solution.gRecaptchaResponse\`) with no
+re-typing. Short fields (userAgent, cookies of normal length) stay in the
+response. The file holds a live one-time token: do not print it, and
+return only its length from page code.`,
+      inputSchema: { task_id: z.number(), result_file: z.string().optional() },
     },
-    async ({ task_id }) => {
+    async ({ task_id, result_file }) => {
       try {
         const key = requireApiKey();
         const result = await pollTaskResult(key, task_id);
-        return jsonResult(result);
+        return jsonResult(await saveResult(result, result_file));
       } catch (error) {
         return errorResult(error);
       }
@@ -313,6 +326,18 @@ inside the solution — the token is bound to it, so reuse that exact UA when
 injecting (Cloudflare Challenge, FunCaptcha, AWS WAF, Binance, TenDI,
 Basilisk).
 
+Pass \`result_file\` (a path on this machine) to keep a long solution value,
+such as a multi-KB token, out of this response: the full result is written
+there as JSON (owner-only permissions) and the response carries the same
+dict with every string longer than 256 characters replaced by
+"<omitted: N chars, sha256:XXXXXXXX; full value in result_file>", plus the
+\`result_file\` path. Then give the same path as \`args_file\` to patchright's
+browser_evaluate / browser_run_code_unsafe, and the page code reads the
+value from \`args\` (e.g. \`args.solution.gRecaptchaResponse\`) with no
+re-typing. Short fields (userAgent, cookies of normal length) stay in the
+response. The file holds a live one-time token: do not print it, and
+return only its length from page code.
+
 Raises an error on solve error (e.g. ERROR_RECAPTCHA_TIMEOUT — often a slow
 proxy) or if the task is still processing when \`timeout_seconds\` is reached
 (increase the timeout, or check the proxy/params and re-create the task).`,
@@ -320,9 +345,10 @@ proxy) or if the task is still processing when \`timeout_seconds\` is reached
         task_id: z.number(),
         timeout_seconds: z.number().optional(),
         poll_interval_seconds: z.number().optional(),
+        result_file: z.string().optional(),
       },
     },
-    async ({ task_id, timeout_seconds, poll_interval_seconds }) => {
+    async ({ task_id, timeout_seconds, poll_interval_seconds, result_file }) => {
       try {
         const key = requireApiKey();
         const result = await pollTaskResultWait(
@@ -331,7 +357,7 @@ proxy) or if the task is still processing when \`timeout_seconds\` is reached
           timeout_seconds ?? 120,
           poll_interval_seconds ?? 3.0,
         );
-        return jsonResult(result);
+        return jsonResult(await saveResult(result, result_file));
       } catch (error) {
         return errorResult(error);
       }

@@ -225,9 +225,12 @@ Once connected, your LLM will have access to the following tools:
 - `get_docs(url, offset, limit, section)`: Fetches a CapMonster documentation page
   (`docs.capmonster.cloud` / `api.capmonster.cloud` only), with section-jump and pagination.
 - `create_task(task)`: Submits a captcha task and returns a `taskId`.
-- `get_task_result(task_id)`: Polls a task once.
-- `get_task_result_wait(task_id, timeout_seconds, poll_interval_seconds)`: Polls a task to
-  completion (preferred over driving the poll loop yourself).
+- `get_task_result(task_id, result_file)`: Polls a task once. `result_file` is optional (same as below).
+- `get_task_result_wait(task_id, timeout_seconds, poll_interval_seconds, result_file)`: Polls a task to
+  completion (preferred over driving the poll loop yourself). With `result_file` the full result is
+  written there (owner-only permissions) and strings longer than 256 characters are replaced in the
+  response by a stub with their length and a hash prefix, so a long token never has to be retyped.
+  Pass the same path as `args_file` to patchright's `browser_evaluate` / `browser_run_code_unsafe`.
 - `get_actual_user_agent()`: Fetches a current Windows User-Agent to use as one consistent
   fingerprint across the browser and the solve task.
 - `get_balance()`: Checks your current CapMonster Cloud API balance.

@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, test } from "node:test";
 import {
   apiPost,
@@ -7,6 +10,7 @@ import {
   pollTaskResultWait,
 } from "../capmonster.js";
 import { ToolError } from "../docs.js";
+import { saveResult } from "../result-file.js";
 import { jsonResponse, mockFetch, restoreFetch } from "./test-utils.js";
 
 const FAKE_KEY = "test-api-key-123";
@@ -140,4 +144,52 @@ test("pollTaskResultWait: times out", async () => {
     () => pollTaskResultWait(FAKE_KEY, 2, 3, 1),
     /still processing after/,
   );
+});
+
+// ─── saveResult (result_file) ───────────────────────────────────────────────
+
+const LONG_TOKEN = "AbC-_/+=".repeat(400); // 3200 chars
+const readyLong = () => ({
+  status: "ready",
+  solution: { gRecaptchaResponse: LONG_TOKEN, userAgent: "Mozilla/5.0 test" },
+  cost: 0.001,
+});
+
+test("saveResult: long token goes to the file, response has a stub", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cm-result-"));
+  const out = join(dir, "res.json");
+  const result: any = await saveResult(readyLong(), out);
+  const saved = JSON.parse(await readFile(out, "utf8"));
+  assert.equal(saved.solution.gRecaptchaResponse, LONG_TOKEN);
+  assert.match(result.solution.gRecaptchaResponse, /^<omitted: 3200 chars, sha256:[0-9a-f]{8};/);
+  assert.ok(!JSON.stringify(result).includes(LONG_TOKEN.slice(0, 50)));
+  assert.equal(result.solution.userAgent, "Mozilla/5.0 test");
+  assert.equal(result.cost, 0.001);
+  assert.equal(result.result_file, out);
+});
+
+test("saveResult: file is owner-only even if it existed", { skip: process.platform === "win32" }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cm-result-"));
+  const out = join(dir, "res.json");
+  await writeFile(out, "old", { mode: 0o644 });
+  await saveResult(readyLong(), out);
+  assert.equal((await stat(out)).mode & 0o777, 0o600);
+});
+
+test("saveResult: without result_file the result is unchanged", async () => {
+  const result = await saveResult(readyLong(), undefined);
+  assert.deepEqual(result, readyLong());
+});
+
+test("saveResult: processing result writes no file", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cm-result-"));
+  const out = join(dir, "res.json");
+  const processing = { status: "processing", taskId: 5 };
+  assert.deepEqual(await saveResult(processing, out), processing);
+  await assert.rejects(stat(out));
+});
+
+test("saveResult: unwritable path throws ToolError", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cm-result-"));
+  await assert.rejects(saveResult(readyLong(), join(dir, "no-such-dir", "res.json")), ToolError);
 });
