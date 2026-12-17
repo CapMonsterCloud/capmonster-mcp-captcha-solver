@@ -1,5 +1,7 @@
 import asyncio
+import hashlib
 import json
+import os
 import re
 from functools import lru_cache
 from typing import Any
@@ -363,8 +365,43 @@ async def _poll_task_result(key: str, task_id: int) -> dict:
     raise ToolError(f"Unexpected status '{status}' for task {task_id}.")
 
 
+# Strings longer than this are kept out of the tool response when a result_file is
+# written, so the model does not have to re-type a multi-KB token (see _save_result).
+RESULT_INLINE_MAX = 256
+
+
+def _shorten_long_strings(value: Any) -> Any:
+    if isinstance(value, str) and len(value) > RESULT_INLINE_MAX:
+        digest = hashlib.sha256(value.encode("utf-8")).hexdigest()[:8]
+        return f"<omitted: {len(value)} chars, sha256:{digest}; full value in result_file>"
+    if isinstance(value, dict):
+        return {k: _shorten_long_strings(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_shorten_long_strings(v) for v in value]
+    return value
+
+
+def _save_result(result: dict, result_file: str | None) -> dict:
+    """With result_file set, write the full ready result there (owner-only
+    permissions) and return it with long strings replaced by a short stub, so
+    a solved token goes into the browser from the file and never through the
+    model's output. Without result_file, or while still processing, return it
+    unchanged."""
+    if not result_file or result.get("status") != "ready":
+        return result
+    try:
+        fd = os.open(result_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            if hasattr(os, "fchmod"):  # not on Windows
+                os.fchmod(f.fileno(), 0o600)
+            json.dump(result, f, ensure_ascii=False)
+    except OSError as e:
+        raise ToolError(f"Cannot write result_file {result_file}: {e.strerror or e}")
+    return {**_shorten_long_strings(result), "result_file": result_file}
+
+
 @mcp.tool(annotations=READ_ONLY_TOOL)
-async def get_task_result(ctx: Context, task_id: int) -> dict:
+async def get_task_result(ctx: Context, task_id: int, result_file: str | None = None) -> dict:
     """Fetch a task result ONCE (a single poll).
 
     Prefer `get_task_result_wait`, which polls for you. Use this only if you
@@ -386,9 +423,22 @@ async def get_task_result(ctx: Context, task_id: int) -> dict:
     IMPORTANT: several types return a `userAgent` (or `headers["User-Agent"]`)
     inside the solution — the solved token is bound to it, so reuse that exact
     UA in the browser / subsequent requests when injecting (Cloudflare
-    Challenge, FunCaptcha, AWS WAF, Binance, TenDI, Basilisk)."""
+    Challenge, FunCaptcha, AWS WAF, Binance, TenDI, Basilisk).
+
+    Pass `result_file` (a path on this machine) to keep a long solution value,
+    such as a multi-KB token, out of this response: the full result is written
+    there as JSON (owner-only permissions) and the response carries the same
+    dict with every string longer than 256 characters replaced by
+    "<omitted: N chars, sha256:XXXXXXXX; full value in result_file>", plus the
+    `result_file` path. Then give the same path as `args_file` to patchright's
+    browser_evaluate / browser_run_code_unsafe, and the page code reads the
+    value from `args` (e.g. `args.solution.gRecaptchaResponse`) with no
+    re-typing. Short fields (userAgent, cookies of normal length) stay in the
+    response. The file holds a live one-time token: do not print it, and
+    return only its length from page code.
+    """
     key = await ctx.get_state("cm_api_key")
-    return await _poll_task_result(key, task_id)
+    return _save_result(await _poll_task_result(key, task_id), result_file)
 
 
 @mcp.tool(annotations=READ_ONLY_TOOL)
@@ -397,6 +447,7 @@ async def get_task_result_wait(
     task_id: int,
     timeout_seconds: int = 120,
     poll_interval_seconds: float = 3.0,
+    result_file: str | None = None,
 ) -> dict:
     """Poll a task to completion and return its solution (the usual way to
     collect a result after create_task).
@@ -417,6 +468,18 @@ async def get_task_result_wait(
     injecting (Cloudflare Challenge, FunCaptcha, AWS WAF, Binance, TenDI,
     Basilisk).
 
+    Pass `result_file` (a path on this machine) to keep a long solution value,
+    such as a multi-KB token, out of this response: the full result is written
+    there as JSON (owner-only permissions) and the response carries the same
+    dict with every string longer than 256 characters replaced by
+    "<omitted: N chars, sha256:XXXXXXXX; full value in result_file>", plus the
+    `result_file` path. Then give the same path as `args_file` to patchright's
+    browser_evaluate / browser_run_code_unsafe, and the page code reads the
+    value from `args` (e.g. `args.solution.gRecaptchaResponse`) with no
+    re-typing. Short fields (userAgent, cookies of normal length) stay in the
+    response. The file holds a live one-time token: do not print it, and
+    return only its length from page code.
+
     Raises ToolError on solve error (e.g. ERROR_RECAPTCHA_TIMEOUT — often a slow
     proxy) or if the task is still processing when `timeout_seconds` is reached
     (increase the timeout, or check the proxy/params and re-create the task)."""
@@ -429,7 +492,7 @@ async def get_task_result_wait(
     for _ in range(max_polls):
         last = await _poll_task_result(key, task_id)
         if last["status"] == "ready":
-            return last
+            return _save_result(last, result_file)
         if asyncio.get_event_loop().time() + interval >= deadline:
             break
         await asyncio.sleep(interval)

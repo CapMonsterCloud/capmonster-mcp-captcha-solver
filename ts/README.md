@@ -78,8 +78,8 @@ deprecated fallback and logs a warning to stderr.)
 - `get_task_parameters(task_type)` — required/optional fields, variant notes, and the solution schema for a task type.
 - `get_docs(url, offset, limit, section)` — fetch a CapMonster doc page (`docs.capmonster.cloud`/`api.capmonster.cloud` only), with section-jump and pagination.
 - `create_task(task)` — submit a captcha task, returns a `taskId`.
-- `get_task_result(task_id)` — poll a task once.
-- `get_task_result_wait(task_id, timeout_seconds, poll_interval_seconds)` — poll a task to completion (preferred over driving the loop yourself).
+- `get_task_result(task_id, result_file)` — poll a task once. `result_file` is optional (same as below).
+- `get_task_result_wait(task_id, timeout_seconds, poll_interval_seconds, result_file)` — poll a task to completion (preferred over driving the loop yourself). With `result_file` the full result is written there (owner-only permissions) and strings longer than 256 characters are replaced in the response by a stub with their length and a hash prefix, so a long token never has to be retyped; pass the same path as `args_file` to patchright's `browser_evaluate` / `browser_run_code_unsafe`.
 - `get_actual_user_agent()` — fetch a current Windows User-Agent to use as one consistent fingerprint across the browser and the solve task.
 - `get_balance()` — CapMonster account balance.
 - `get_skill(section)` — the skill: the core procedure without arguments, or one section (`proxies`, `markers`, `extraction`, `injection`, `code`) that the core tells the agent to load at the matching step; `section="all"` returns everything in one text. Same texts as the MCP resources `skill://capmonster-mcp/SKILL.md` and `skill://capmonster-mcp/<section>.md`, for clients that cannot read resources. Needs no API key.

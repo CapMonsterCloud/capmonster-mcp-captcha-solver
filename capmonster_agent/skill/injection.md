@@ -16,6 +16,28 @@ no example, derive it from the widget. Apply it in the live patchright context w
 | DOM manipulation + synthetic events (Altcha, custom widgets) | Set hidden inputs + widget state, dispatch a synthetic `change`/`click` | `browser_evaluate` to set + `dispatchEvent`, or `browser_click` |
 | Click coordinates (`ComplexImageTask`, image-grid) | Real mouse clicks on returned cells | `browser_click` on the cells |
 
+### A long token or cookie value: pass it by file, don't retype it
+
+A token can be several KB, and retyping it into the injection code risks a silently changed
+character. With `result_file` (Step 7) the full result is in a file and the response shows a
+long string only as `<omitted: N chars, sha256:…; full value in result_file>`. Give the same path
+as **`args_file`** to `browser_run_code_unsafe` (or `browser_evaluate`); patchright reads the
+JSON and the code sees it as the variable `args`, so you write the field and never the value:
+
+- field: `browser_run_code_unsafe({script:"document.getElementById('g-recaptcha-response').value = args.solution.<field>; return args.solution.<field>.length", args_file:"/tmp/cm-<id>.json"})`
+- callback: `browser_run_code_unsafe({script:"window.<callback>(args.solution.<field>); return args.solution.<field>.length", args_file:"/tmp/cm-<id>.json", world:"main"})`
+- cookie: `document.cookie = "<name>=" + args.solution.<path to the value> + "; path=/"`
+
+`<field>` and the path are the ones from the solution shape you read in Step 5. Return only
+the length (compare it with `N` from the response), never the value: the token is one-time and
+should not end up in your output or logs. Both servers run on the same machine, so one path
+works for both.
+
+If the `browser_run_code_unsafe` / `browser_evaluate` schema has no `args_file` (an older
+patchright), call `get_task_result_wait` without `result_file`, copy the value exactly, and after
+injecting return its length plus the first and last 8 characters from the page; compare them with
+the original and redo the injection on a mismatch.
+
 **If a form submit via `browser_evaluate` (e.g. `form.submit()` or a JS `element.click()`
 on the submit button) doesn't seem to trigger the page's handler** — observed once live
 on `eznamka.sk`, where the form's own JS listener was apparently waiting for a real

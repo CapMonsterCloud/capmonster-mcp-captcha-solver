@@ -264,7 +264,10 @@ there only when no SDK fits (Step 9).
   frequently succeeds where the first one reported unsolvable. Retry once with the same
   parameters before concluding the params themselves are wrong or re-extracting anything —
   only fall back to re-checking params/docs if the retry also fails.
-- **On success** → read the solution. **Read the solution's shape from that vendor's
+- **On success** → read the solution. On the browser path, where Step 8 injects it, ask for the
+  result with `get_task_result_wait(task_id=..., result_file="/tmp/cm-<task_id>.json")`: a long
+  token or cookie value then stays out of your own output (section `injection` shows how to
+  hand it to the page). Without a browser step, call it without `result_file`. **Read the solution's shape from that vendor's
   docs** (Step 5) before extracting a field — the result's `solution` is CapMonster's
   raw solution verbatim, and both the field names (`gRecaptchaResponse`, `token`,
   `cookie`, `ticket`+`randstr`, …) and the nesting vary by type. Extract defensively. If

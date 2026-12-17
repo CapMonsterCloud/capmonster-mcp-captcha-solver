@@ -1,3 +1,6 @@
+import json
+import os
+
 import pytest
 import respx
 from httpx import Response
@@ -457,6 +460,82 @@ async def test_get_task_result_wait_times_out():
          patch("capmonster_mcp.server.asyncio.sleep", AsyncMock()):
         with pytest.raises(ToolError, match="still processing after"):
             await get_task_result_wait(_mock_ctx(), 2, timeout_seconds=10)
+
+
+# ─── result_file ─────────────────────────────────────────────────────────────
+
+LONG_TOKEN = "AbC-_/+=" * 400  # 3200 chars
+
+
+def _ready_long():
+    return {
+        "status": "ready",
+        "solution": {"gRecaptchaResponse": LONG_TOKEN, "userAgent": "Mozilla/5.0 test"},
+        "cost": 0.001,
+    }
+
+
+@pytest.mark.asyncio
+async def test_get_task_result_wait_result_file_keeps_long_token_out_of_response(tmp_path):
+    out = tmp_path / "res.json"
+    with patch("capmonster_mcp.server._poll_task_result", AsyncMock(return_value=_ready_long())):
+        result = await get_task_result_wait(_mock_ctx(), 5, result_file=str(out))
+    # Full value is in the file, byte for byte.
+    saved = json.loads(out.read_text(encoding="utf-8"))
+    assert saved["solution"]["gRecaptchaResponse"] == LONG_TOKEN
+    # The response has a stub with the length and a hash prefix, not the token.
+    stub = result["solution"]["gRecaptchaResponse"]
+    assert stub.startswith("<omitted: 3200 chars, sha256:")
+    assert LONG_TOKEN[:50] not in json.dumps(result)
+    # Short fields stay visible, and the path is returned.
+    assert result["solution"]["userAgent"] == "Mozilla/5.0 test"
+    assert result["cost"] == 0.001
+    assert result["result_file"] == str(out)
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permissions")
+async def test_result_file_is_owner_only_even_if_it_existed(tmp_path):
+    out = tmp_path / "res.json"
+    out.write_text("old")
+    out.chmod(0o644)
+    with patch("capmonster_mcp.server._poll_task_result", AsyncMock(return_value=_ready_long())):
+        await get_task_result_wait(_mock_ctx(), 5, result_file=str(out))
+    assert (out.stat().st_mode & 0o777) == 0o600
+
+
+@pytest.mark.asyncio
+async def test_without_result_file_response_is_unchanged():
+    with patch("capmonster_mcp.server._poll_task_result", AsyncMock(return_value=_ready_long())):
+        result = await get_task_result_wait(_mock_ctx(), 5)
+    assert result == _ready_long()
+
+
+@pytest.mark.asyncio
+async def test_get_task_result_processing_writes_no_file(tmp_path):
+    out = tmp_path / "res.json"
+    processing = {"status": "processing", "taskId": 5}
+    with patch("capmonster_mcp.server._poll_task_result", AsyncMock(return_value=processing)):
+        result = await get_task_result(_mock_ctx(), 5, result_file=str(out))
+    assert result == processing
+    assert not out.exists()
+
+
+@pytest.mark.asyncio
+async def test_get_task_result_result_file(tmp_path):
+    out = tmp_path / "res.json"
+    with patch("capmonster_mcp.server._poll_task_result", AsyncMock(return_value=_ready_long())):
+        result = await get_task_result(_mock_ctx(), 5, result_file=str(out))
+    assert json.loads(out.read_text(encoding="utf-8"))["solution"]["gRecaptchaResponse"] == LONG_TOKEN
+    assert result["result_file"] == str(out)
+
+
+@pytest.mark.asyncio
+async def test_result_file_unwritable_path_raises_tool_error(tmp_path):
+    bad = tmp_path / "no-such-dir" / "res.json"
+    with patch("capmonster_mcp.server._poll_task_result", AsyncMock(return_value=_ready_long())):
+        with pytest.raises(ToolError, match="Cannot write result_file"):
+            await get_task_result_wait(_mock_ctx(), 5, result_file=str(bad))
 
 
 # ─── get_balance ─────────────────────────────────────────────────────────────
