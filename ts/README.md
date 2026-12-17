@@ -82,7 +82,7 @@ deprecated fallback and logs a warning to stderr.)
 - `get_task_result_wait(task_id, timeout_seconds, poll_interval_seconds)` — poll a task to completion (preferred over driving the loop yourself).
 - `get_actual_user_agent()` — fetch a current Windows User-Agent to use as one consistent fingerprint across the browser and the solve task.
 - `get_balance()` — CapMonster account balance.
-- `get_skill()` — the full skill (step-by-step procedure for solving a captcha with this server); same text as the MCP resource `skill://capmonster-mcp/SKILL.md`, for clients that cannot read resources. Needs no API key.
+- `get_skill(section)` — the skill: the core procedure without arguments, or one section (`proxies`, `markers`, `extraction`, `injection`, `code`) that the core tells the agent to load at the matching step; `section="all"` returns everything in one text. Same texts as the MCP resources `skill://capmonster-mcp/SKILL.md` and `skill://capmonster-mcp/<section>.md`, for clients that cannot read resources. Needs no API key.
 
 Prompts (slash commands in clients that support them): `check_setup`, `solve_captcha` (`url`, optional `how_it_appears`, `hints`) and `integrate_into_project` (optional `language`, `module_path`). Their texts are in `capmonster_agent/prompts.json`, shared with the Python server. The old `analyze_and_solve` prompt was removed; use `solve_captcha`.
 
@@ -101,6 +101,6 @@ npm test
 ```
 
 - `npm run dev` — run the server directly with `tsx` (no build step).
-- `npm run build` also copies `../capmonster_agent/SKILL.md` and `INSTRUCTIONS.md` into `dist/agent/` (single source shared with the Python package; CI checks the copies with `scripts/verify_skill_sync.py`).
+- `npm run build` also copies `../capmonster_agent/SKILL.md`, `skill/*.md`, `INSTRUCTIONS.md` and `prompts.json` into `dist/agent/` (single source shared with the Python package; CI checks the copies with `scripts/verify_skill_sync.py`).
 - `npm run typecheck` — `tsc --noEmit`.
 - `npm run lint` — Biome lint.

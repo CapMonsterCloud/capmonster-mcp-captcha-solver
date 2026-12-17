@@ -30,6 +30,22 @@ Whichever path you take, if the solve has to end up in the user's code, finish w
 the official CapMonster SDK for the project's language, not hand-written REST calls (REST only
 when the SDK does not fit the project's stack, see Step 9).
 
+## Sections to load on demand
+
+This file is the core of the skill. The details of five steps live in sections you load when you reach them. A section is part of its step, not optional reading.
+
+| Section | Load it | What it holds |
+|---|---|---|
+| `proxies` | Step 1, as soon as a proxy comes up; again before you set one in Step 3 or Step 7 | the two kinds of proxy, the same-IP rule, the proxy-mandatory types, testing a proxy with curl |
+| `markers` | Step 4 | what each vendor looks like on the page and which task type it maps to |
+| `extraction` | Step 6 | the extraction script, stale-capture traps, moving large payloads file-to-file |
+| `injection` | Step 8 | how to apply each solution shape in the live page and verify it |
+| `code` | Step 9 | SDK or REST, requirements for the code you write, running scripts for the user |
+
+Load a section with `get_skill(section="<name>")`, or read the resource `skill://capmonster-mcp/<name>.md`. `get_skill(section="all")` returns the core and every section as one text.
+
+If you read this skill as a plain file, without the MCP tools, the sections are files next to it: `skill/<name>.md`, for example https://raw.githubusercontent.com/CapMonsterCloud/capmonster-mcp-captcha-solver/main/capmonster_agent/skill/proxies.md.
+
 ## The two servers (roles, never conflated)
 
 - **`capmonster` MCP** (`mcp__capmonster__*`) — the **solve brain**. Backed by
@@ -45,7 +61,7 @@ when the SDK does not fit the project's stack, see Step 9).
   navigation, clicks/typing/submits, reading the live DOM/network, and injecting the
   solution. `browser_navigate` auto-starts a session with sane defaults; call
   `browser_start` explicitly only to set non-default options (proxy, userAgent,
-  locale, geolocation, etc. — see "Two kinds of proxy" below).
+  locale, geolocation, etc. — see the `proxies` section).
 
   > **`browser_evaluate` runs in an ISOLATED world by default — page globals are
   > invisible there.** For stealth, JS runs in an isolated context that shares the DOM
@@ -55,12 +71,6 @@ when the SDK does not fit the project's stack, see Step 9).
   > (or `browser_run_code_unsafe`) — it runs in the page's real world. Use `"main"`
   > for callback-style injection (Step 8); keep the default (isolated) for plain
   > DOM/identify reads. (This is what the `-mainworld` package adds over upstream.)
-
-  > **`browser_save_blob` writes a `browser_evaluate`-style result straight to a file —
-  > it never returns the value through this tool's own response.** Use it (with
-  > `create_task`'s `task_file` param, see Step 6) any time a task needs a large/opaque
-  > blob (several base64 images, a full page's HTML, …): typing or re-pasting such a
-  > value into another tool call's arguments by hand risks silently corrupting it.
 
 On the browser path there is exactly one browser (patchright's). Do all page work in
 patchright and all solving in capmonster.
@@ -82,82 +92,9 @@ The user's goal sets the finish line. Read it, pick one, and stop there:
 
 Announce which finish line you're working toward at the start.
 
-## Two kinds of proxy — don't conflate them
+## Proxies
 
-A user-supplied proxy can go to two completely different places, and they're not
-interchangeable — but for IP-bound challenges (see below) you usually need it in **both**
-places at once, not either/or:
-
-- **Solver proxy (CapMonster).** Passed as fields *inside the task object* of
-  `create_task` — `proxyType`, `proxyAddress`, `proxyPort`, `proxyLogin`,
-  `proxyPassword` (some vendors nest none of this; it's top-level on the task). **This
-  needs NO file edit and NO restart.** Authentication is fine here — a `user:pass` proxy
-  just goes into `proxyLogin`/`proxyPassword`, no script needed (the auth limitation
-  below is *browser*-proxy only).
-- **Browser proxy (patchright).** Makes the *page itself* load through the proxy.
-  Passed as a **tool-call parameter**: `browser_start(proxy={server, username,
-  password, bypass})`. This genuinely authenticates — confirmed by live test against
-  two different auth proxies (`user:pass@host:port`, distinct geos), each producing
-  the expected, distinct exit IP with no `407`. No `.mcp.json` edit and no restart
-  needed for either an authenticated or an unauthenticated browser proxy.
-
-  **Launch-time only:** the proxy (like `userAgent`, `locale`, `channel`, and other
-  launch options) is baked into the OS browser process at start — calling
-  `browser_start` again on an *already-running* session with a different proxy now
-  raises an explicit error rather than silently keeping the old one (confirmed live
-  pre-fix: same context, unchanged exit IP, no error). To actually switch proxies:
-  `browser_close` first, then `browser_start` with the new `proxy` — a single extra
-  tool call, but it **is** a fresh browser context (cookies/DOM/challenge state lost),
-  same as any other context reset.
-
-**If either side needs a proxy at all, both sides usually need the SAME one.** A proxy
-requirement is a signal that the challenge (or the token/cookie it produces) is IP-bound —
-that's *why* DataDome/Imperva/TSPD/Hunt/`cf_clearance` mandate one in the first place. So
-the moment you add a solver proxy because the target won't accept a proxyless token, also
-route the browser itself through that same proxy (`browser_start(proxy={...})`) — and vice
-versa: if the browser is already on a proxy for some other reason (e.g. a region-gated
-page), put the identical `proxyType`/`proxyAddress`/`proxyPort`/`proxyLogin`/
-`proxyPassword` on the `create_task` object too. One exit IP for both halves of the flow.
-Solving "as" an IP that never actually loaded the page (or injecting into a browser on a
-different IP than the one CapMonster solved from) is a common, easy-to-miss reason a
-token/cookie comes back valid from CapMonster but still gets rejected by the target. The
-one exception is a proxy the user hands you purely to *reach* a geo/network-restricted
-page that has no IP-bound challenge at all — that's browser-only, nothing for the solver
-to match.
-
-### Testing a user-supplied proxy — do it FIRST, and FAST
-
-The moment the user hands you a proxy (or a list), **verify it before you build anything
-on it** — a dead, slow, or TLS-intercepting proxy wastes solves and minutes. Spend a few
-seconds per proxy with `curl`, not a full browser run. Note `curl -x` tests the **proxy
-itself** (reachable, exit IP, latency), not the browser. `curl` handles `user:pass@` auth
-directly, so a green curl only confirms the proxy is alive and its exit IP/geo — it does
-not by itself prove the browser will authenticate through it, so curl-test first for
-speed, then do one real `browser_start(proxy=...)` + `browser_navigate` +
-read-the-exit-IP pass to confirm patchright itself authenticates (confirmed reliable
-live).
-
-```bash
-# reachability + exit IP + latency (neutral endpoint)
-curl -s -x "http://user:pass@host:port" https://api.ipify.org --max-time 20 -w " %{time_total}s\n"
-# does it cleanly tunnel HTTPS to the TARGET, or MITM the cert / drop the tunnel?
-curl -s -o /dev/null -w "target HTTP %{http_code}\n" -x "http://user:pass@host:port" https://<target>/ --max-time 25
-```
-
-Read the results before spending a solve:
-- **`ERR_CERT_*` / cert-mismatch in a browser but curl "works"** → the proxy is doing
-  **TLS interception (MITM)**. Unusable for a real browser session against the target —
-  drop it. (curl against `ipify` won't reveal this; the cert check against the *target*
-  domain will.)
-- **`000` / connection closed / tunnel failed** → dead or flaky exit — drop it.
-- **high latency (multi-second)** → likely to trip `ERROR_RECAPTCHA_TIMEOUT` on the
-  CapMonster solver ("slow proxy server"). Prefer the fastest working ones.
-- **clean `200` on ipify AND a proper response (e.g. `403` CF challenge, not a cert
-  error) on the target** → good candidate; use it.
-
-Given a **list**, curl-test them all up front, rank by (works-on-target, low-latency),
-and try the good ones first. Tell the user the shortlist before running. Never silently
-iterate a big list in a long-running process (see the visibility rule below).
+A user-supplied proxy can go to the **solver** (fields inside the `create_task` object) or to the **browser** (`browser_start(proxy=…)`), and IP-bound challenges need the **same** proxy in both. Test a proxy with `curl` before building anything on it. Load the section **`proxies`** as soon as a proxy comes up.
 
 ---
 
@@ -172,7 +109,7 @@ Ask the user, and wait for the answer:
    If the user offers a proxy, work out whether it needs to go on the solver
    (`create_task`), the browser (`browser_start`), or — for IP-bound challenge types
    (DataDome, Imperva, TSPD, Hunt, `cf_clearance`, or any type the docs mark proxy fields
-   `required` for) — **both** (see "Two kinds of proxy" above).
+   `required` for) — **both** (see the `proxies` section).
 
 Do not guess these — they change the whole run. If the user already told you, restate
 your understanding and proceed.
@@ -199,7 +136,7 @@ call it again.
   challenge actually renders.
 - If the user gave hints (proxy-only, headers, login), honor them here. A **UA-based**
   block can use `get_actual_user_agent()`. An **IP-reputation** block that stealth can't
-  clear needs a *browser* proxy — see "Two kinds of proxy" above: `browser_start(proxy=
+  clear needs a *browser* proxy — see the `proxies` section: `browser_start(proxy=
   {server, username, password})` (authenticated or not, no `.mcp.json` edit needed). A
   proxy the user gives for *solving* (IP-bound token, DataDome/Imperva) does not belong
   here — it goes into `create_task` in Step 7.
@@ -207,84 +144,11 @@ call it again.
 ## Step 4 — Identify the captcha (match against the Step-2 list)
 
 Read the **live** page and match what you find against the supported-task list from
-Step 2, using the marker table below. Read markers via `browser_snapshot` (structure),
+Step 2, using the marker table (section `markers`). Read markers via `browser_snapshot` (structure),
 `browser_evaluate` (DOM/globals/hidden fields), and `browser_network_requests`
 (challenge XHR URLs — many vendors put the param you need straight in the URL).
 
-### Aggregate marker table — what to look for on the page
-
-> **This table is a starting index, NOT the source of truth.** It's a snapshot that
-> can drift behind the live API — task types get added/renamed, required fields and
-> solution shapes change, and CustomTask classes move to top-level types (or vice
-> versa). Use it only to recognize the vendor and know *roughly* where to look. Before
-> you call `create_task` you MUST confirm the exact type, field list, nesting, and
-> solution shape against the live docs in **Step 5** (`get_docs` + `get_task_parameters`).
-> If this table and the live docs disagree, the docs win — trust them and ignore the
-> table.
-
-The **Task type** column is the exact CapMonster task type / `CustomTask` class name
-(verified against `get_supported_tasks` at the time of writing). Entries marked
-**CustomTask · `<class>`** are NOT standalone types — the task object is
-`{"type":"CustomTask","class":"<class>","metadata":{…}}`.
-
-This table exists to **recognise the vendor and pick the task type** — nothing more. It
-deliberately does **not** list required fields or the solution shape: those come from
-the per-type docs page in Step 5 (the authority for field names), cross-checked with
-`get_task_parameters`, and a duplicated copy here would only drift out of date. "What to pull" names the raw values to
-read off the page so you know what to look for; Step 5 tells you which task fields they
-map to and how they nest.
-
-| What you see on the page / in network | Vendor | What to pull | Task type |
-|---|---|---|---|
-| `class="g-recaptcha" data-sitekey="..."`, `grecaptcha.render(...)`, `/recaptcha/api2/anchor` | reCAPTCHA v2 | `data-sitekey`, any `data-s` value | `RecaptchaV2Task` |
-| `enterprise.js`, `grecaptcha.enterprise.render(...)` | reCAPTCHA v2 Enterprise | `websiteKey`, any `s` data | `RecaptchaV2EnterpriseTask` |
-| `grecaptcha.execute(..., {action: ...})`, `/recaptcha/api.js?render=<key>` | reCAPTCHA v3 | `websiteKey`, the `action` string | `RecaptchaV3TaskProxyless` |
-| `data-pkey`, `/fc/gt2/public_key/…`, Arkose/FunCaptcha script | FunCaptcha (Arkose) | `pk` (→ `websitePublicKey`), `surl` (→ `funcaptchaApiJSSubdomain`), `data[blob]` if used | `FunCaptchaTask` |
-| `class="cf-turnstile" data-sitekey="..."` | Turnstile | `data-sitekey` | `TurnstileTask` |
-| Cloudflare interstitial / managed challenge (no cf-turnstile div) | Cloudflare Challenge | page URL, UA, `cloudflareTaskType` + `htmlPageBase64`/`pageData` per mode | `TurnstileTask` (`cloudflareTaskType`) |
-| `initGeetest(...)`, `gt`+`challenge` in `api.geetest.com/gettype`/`init-params` XHR | GeeTest v3 | `gt`, `challenge` (re-fetch fresh each time) | `GeeTestTask` (`version:3`) |
-| `initGeetest4(...)`, `captcha_id` in `gcaptcha4.geetest.com/load` XHR | GeeTest v4 | `captcha_id` (→ `gt`), `risk_type` | `GeeTestTask` (`version:4`) |
-| `service.mtcaptcha.com/.../getchallenge.json?sk=MTPublic-…&act=…` | MTCaptcha | `sk` (→ `websiteKey`), `act` (→ `pageAction`) | `MTCaptchaTask` |
-| `captcha-delivery.com/captcha`, `var dd={...}` script, `datadome` cookie | DataDome | `captchaUrl` (built from `dd` obj), `datadome` cookie | CustomTask · `DataDome` |
-| `405` page + `window.gokuProps`, `*.awswaf.com` `challenge.js`/`captcha.js`/`jsapi.js`, `aws-waf-token` cookie | AWS WAF | `gokuProps.key`/`.context`/`.iv`, `challengeScript`/`captchaScript` URLs, or `apiKey`+`jsapi.js` | `AmazonTask` |
-| `get?referer=`/`check?referer=` XHR to `*.dun.163.com`, NECaptcha widget | Yidun (NECaptcha) | `websiteKey` (the `id`), `websiteURL` (the `referer`); Enterprise also `challenge`,`hcg`,`hct`,`yidunGetLib`,`yidunApiServerSubdomain` | `YidunTask` |
-| `TCaptcha.js`/`TCaptcha-global.js`, `cap_union_prehandle?aid=…`, Tencent widget | TenDI (Tencent) | `aid` (→ `websiteKey`), captcha JS URL (→ `metadata.captchaUrl`) | CustomTask · `TenDI` |
-| `#main-iframe`, `_Incapsula_Resource?…`, `visid_incap_*`/`incap_ses_*` cookies | Imperva (Incapsula) | `incapsulaScriptUrl`, the `incap_`/`visid_incap_` cookies, `reese84` endpoint | CustomTask · `Imperva` |
-| `securityId`/`validateId` in Binance `bcaptcha` flow | Binance | `websiteKey`, `validateId` (dynamic) | `BinanceTask` |
-| Prosopo widget / `procaptcha` markers | Prosopo | `data-sitekey` (→ `websiteKey`) | `ProsopoTask` |
-| Friendly Captcha widget, `widget.module.min.js`/`site.min.js` | Friendly | `data-sitekey`, the api-get-lib JS URL | CustomTask · `friendly` |
-| Alibaba/AliCloud slider, `sceneId` in captcha init | Alibaba | `sceneId`, `prefix` (subdomain), api-get-lib | CustomTask · `alibaba` |
-| `altcha-widget`, hidden `altcha` input, `challenge`/`salt`/`signature` JSON | Altcha | `challenge`, `iterations` (maxnumber), `salt`, `signature` | CustomTask · `altcha` |
-| TSPD challenge page (Thales/`TS…` cookies, JS challenge) | TSPD | the TSPD cookie, whole page HTML | CustomTask · `tspd` |
-| Hunt captcha widget, `api.js` from the Hunt vendor | Hunt | the `api.js` URL, `meta.token` (solving mode only) | CustomTask · `HUNT` |
-| Basilisk widget / `data-sitekey` | Basilisk | `data-sitekey` (→ `websiteKey`) | CustomTask · `Basilisk` |
-| A single image to transcribe (no JS challenge) | image-to-text | the image (URL or base64) | `ImageToTextTask` |
-| Rotate/grid/coordinate/audio image puzzle (baidu, shein, bls, oocl, …) | ComplexImage | the challenge images + task class | `ComplexImageTask` |
-
-Note the CapMonster type names that do **not** match the vendor's own name: AWS WAF →
-`AmazonTask`, Yidun → `YidunTask`, Tencent → `CustomTask · TenDI`, Incapsula →
-`CustomTask · Imperva`.
-
-**CustomTask vs. top-level type:** DataDome, TenDI, Imperva, altcha, tspd, HUNT,
-alibaba, friendly, and Basilisk are `{"type":"CustomTask","class":"<class>", …}` (class
-names exactly as written above — several are lowercase). MTCaptcha, Yidun, Amazon,
-Binance, Prosopo, GeeTest, Turnstile, FunCaptcha, and the reCAPTCHA family are
-top-level types. Step 5 confirms the exact shape before you build the task.
-
-**Proxy-mandatory types:** **DataDome, Imperva, TSPD, Hunt, and Cloudflare Challenge in
-`cf_clearance` (cookie) mode** require *your own* proxy and fail immediately without one —
-ask the user for a proxy in Step 1 if you expect any of them, and route it to **both** the
-solver and the browser (see "Two kinds of proxy" above — these are exactly the IP-bound
-types that rule applies to). TSPD additionally needs a **static session** (the same exit
-IP across every stage of the solve). Everything else defaults to CapMonster's built-in
-proxies and needs no proxy unless the site rejects the token or blocks the built-in IPs.
-(Confirm per-type in Step 5 — the docs mark the proxy fields `required` for the mandatory
-types.)
-
-**If the user's proxy uses IP-based authorization** (whitelisted IP instead of
-user:pass), CapMonster's solver IP **`65.21.190.34`** must be added to the proxy's
-allow-list, or every proxied task fails. This applies to the solver proxy (the fields on
-the `create_task` object), independent of the browser proxy.
+Load the section **`markers`** now. It has the table of what each vendor looks like on the page (markers, the values to pull, the CapMonster task type) and the CustomTask-versus-top-level naming. The table only helps you recognize the vendor; Step 5 confirms the type and the fields.
 
 If you don't see a captcha, don't conclude there isn't one — rule out, in order:
 (1) an **interaction gate** (do the gating interaction, re-read); (2) **timing**
@@ -374,170 +238,7 @@ UA matching between solve task and browser. See Step 6 for the encoding pitfalls
 
 ## Step 6 — Write the extraction script and RUN it via patchright
 
-Write a JS `detect()`-style function that pulls exactly the parameters Step 5's docs
-say this task needs (sitekey/pkey/captchaId/action/cookies/URL — whatever the field
-list requires), then **execute it on the live page with `browser_evaluate`** and read
-back what it returns. Do not just write it — run it and verify:
-
-- every required field from `get_task_parameters` is present and non-empty;
-- each value matches the shape the docs describe (a sitekey looks like a sitekey, a
-  captchaId like a captchaId, etc.).
-
-`browser_evaluate` runs arbitrary JS on the live page — it sees the rendered DOM,
-JS-injected nodes, hidden input values, and JS globals, so it's how you both extract
-and confirm. Example one-pass probe (adapt selectors/regex to the vendor):
-
-```js
-() => {
-  const html = document.documentElement.outerHTML;
-  const attr = (sel, name) => document.querySelector(sel)?.getAttribute(name) || null;
-  return {
-    recaptchaSitekey: attr('.g-recaptcha, [data-sitekey]', 'data-sitekey'),
-    funcaptchaPkey:   attr('[data-pkey]', 'data-pkey'),
-    turnstile:        /class="cf-turnstile"/.test(html),
-    inlineSitekey:    (html.match(/sitekey["']?\s*[:=]\s*["']([\w-]+)/i) || [])[1] || null,
-    globals: {
-      grecaptcha: typeof window.grecaptcha,
-      turnstile:  typeof window.turnstile,
-      geetest4:   typeof window.initGeetest4,
-    },
-    gRecaptchaResponse: document.querySelector('#g-recaptcha-response')?.value || null,
-  };
-}
-```
-
-`browser_network_requests` gives URL + status only. If you need a response body, refetch
-from the page's own context: `async () => (await fetch('<challenge URL>')).text()`. To read
-a cross-origin iframe challenge, target that frame or read its `src` + XHRs.
-
-**This in-page refetch is a NEW request, not a replay — it can silently return a different
-state than the one you observed.** This isn't about the resource being "static" or "dynamic"
-as a fixed property; it's about the gap in time between when you saw a state (e.g. a 403) and
-when you issue the fetch. Anything can change in that gap: a challenge that self-clears in the
-background, a session/cookie that expires or advances, a poll-driven redirect, a widget that
-re-renders. The page (or the server behind it) keeps moving on its own clock, independent of
-you, between tool calls — even ones that look purely observational. A `fetch()` issued after
-the fact — even from `browser_evaluate`/`browser_save_blob` in the same page context — hits
-the server fresh and gets back **whatever is true now**, which can be silently different from
-what you meant to capture: no error, no warning, just the wrong body. Never assume "I saw X a
-moment ago, so a fetch now will still return X" — verify what you actually got (see the
-mandatory check below) instead of trusting the timing.
-
-**Cloudflare's live managed challenge ("Just a moment...", `cType: 'managed'`) is the
-concrete case this bit — do not in-page-refetch it for `cf_clearance` capture.** Once the
-browser has landed on the 403, Cloudflare's own JS keeps orchestrating the challenge in the
-background, and on a trusted-enough IP it can pass on its own within seconds. Sending a
-stale, already-cleared 200 page as `htmlPageBase64` produces `ERROR_CAPTCHA_UNSOLVABLE`
-(there's no `cData`/`chlPageData`/challenge script left in it to solve), which reads as a
-solver problem but is actually a stale-capture problem — confirmed live: a `browser_save_blob`
-fetch issued a few tool-calls after the 403 silently returned the already-cleared 200 page
-twice in a row. The fix: **capture with a one-shot request outside the browser entirely** —
-`curl`/`requests`/`fetch` in a throwaway process, through the *same proxy* you'll pass to
-`create_task`, with no JS execution and no session to race against. Nothing else can "finish
-solving" a request that isn't attached to a live browser tab, so whatever status/body comes
-back is final and matches the JSON `createTask` will receive. This is also what the vendor's
-own worked examples in Step 5 do (`fetch(URL)`/`requests.get(URL)`, no Playwright) — treat it
-as the default for `cf_clearance` capture, not a fallback. Patchright's tools don't expose the
-navigation response's own body directly (only `status`/`url`/`title`), so there is no
-equivalent atomic capture from the live browser session — don't try to improvise one.
-
-**Mandatory check before `create_task`, for any capture of a page that can transition on
-its own:** decode the captured HTML (or check the captured status/title) and confirm it's
-actually the state you meant to capture — for `cf_clearance`, `status == 403`, title
-`"Just a moment..."`, and the body contains `cType`/`cRay`/`chlPageData`-style markers —
-**before** writing it into the task file. If any of that is missing (title is the real page,
-status is 200), the capture is stale: discard it and capture again. Do not send a
-capture you haven't checked.
-
-All params must come from the **same** page state — challenge IDs are typically
-single-use and session-bound, so re-run the extraction after any navigation/reload and
-never mix a value read before an interaction with one read after.
-
-When a task needs a page-HTML snapshot (`htmlPageBase64` etc.): capture it the way the
-Step-5 example does (often a raw HTTP fetch, not browser `page.content()` — a rendered
-page may have spent its single-use challenge token). base64 the **decompressed HTML
-text** (`resp.text.encode("utf-8")`), not raw/compressed `resp.content`, and don't
-request encodings you can't decode (drop `br` unless brotli is installed). Keep the
-`userAgent` in the task, the fetch's client-hint headers, and the browser all on one
-fingerprint — solutions are bound to it.
-
-**For Cloudflare `cf_clearance` specifically, this "raw response body, not a re-serialized
-DOM" rule is not optional.** Capture `htmlPageBase64` from the network response body
-(`response.body()`/`response.text()` off the navigation response), never from
-`document.documentElement.outerHTML` or any other post-render DOM read — `outerHTML`
-reflects the *parsed-and-possibly-mutated* DOM (attributes normalized, tags reflowed),
-not the exact bytes Cloudflare's challenge issued, and the single-use tokens CapMonster
-needs from the HTML (`cData`/`chlPageData`-equivalents, CSP nonces) are set by the page's
-own inline bootstrap script — so don't block `<script>` requests before capturing either,
-even to stop the page from self-refreshing away from the fresh 403; that prevents the same
-bootstrap from running and can strip the very tokens the capture is meant to preserve. If
-a `cf_clearance` task keeps coming back unsolvable, check whether the HTML was captured
-via a DOM read instead of the raw response body before concluding the target itself is
-unsolvable.
-
-**Never round-trip a large payload through your own context and back into an MCP tool
-call — this is not just an `htmlPageBase64`/`cf_clearance` thing.** The same failure
-hits **`ComplexImageTask`** whenever the challenge has multiple images (grids like
-`bls_3x3`, multi-frame puzzles, …): each image is its own base64 blob, and the *combined*
-`task` payload can get large even though every individual field looks small on its own.
-**Rule of thumb: if the `task` object you're about to pass to `create_task` holds one or
-more base64/opaque blobs — whether it's one big field or several smaller ones added
-together — don't type/paste it by hand — generate and send it from a script.**
-Concretely: a full HTML page base64'd (`cf_clearance` and similar modes) can be hundreds
-of KB to several MB; a `ComplexImageTask` with several images can add up well before any
-single field looks alarming.
-
-**Where the corruption actually happens (confirmed by live reproduction — not a theory):**
-it is not the MCP transport and not `create_task`'s own code that drops or truncates
-data — both faithfully pass through whatever JSON they receive. The failure point is
-**you** typing/reproducing a 5-50 KB base64 literal by hand inside a tool-call argument,
-copied from something you read a few turns ago in your own context. Over that length, a
-dropped character, a duplicated chunk, or — most commonly — an unclosed quote partway
-through one of several concatenated base64 strings, silently merges what should be N
-separate array elements into one garbled element. This is exactly why the observed
-symptom for a 9-image `bls_3x3` task was CapMonster reporting **"Image count: 1, but the
-task supports: 9"** — a perfectly valid JSON array, just one element instead of nine,
-because a quote never closed and swallowed the rest. Small, easily-typed values (short
-IDs, a handful of characters) never trigger this; only genuinely long opaque blobs do.
-Confirmed independently: the exact same 9-image payload, generated and sent by a script
-in one process, was accepted and solved on the first try — see `DEV_RESPONSE.md` in the
-repo root for the full repro.
-
-Reading the blob(s) via `browser_evaluate`/`browser_get_visible_html` (or collecting
-several images) and then re-typing or re-pasting them into `create_task`'s arguments
-burns huge amounts of context, is slow, and risks this **silent corruption** — a
-cut-off/garbled payload is not rejected with a clear "too big" error; CapMonster just
-reports whatever generic error matches the broken data it received (e.g.
-`ERROR_ZERO_CAPTCHA_FILESIZE`, `InputValidationError`, "Image count: N instead of M"),
-which reads as a solver/task-config problem and sends you chasing the wrong root cause.
-The moment a task needs one or more of these opaque blobs, stop working turn-by-turn
-through tool calls with the blob typed inline, and use one of these instead:
-
-1. **`browser_save_blob` + `create_task(task_file=...)`** (preferred when the patchright
-   MCP exposes `browser_save_blob`, **except** for `cf_clearance`/managed-challenge HTML —
-   see the "unsafe for a live Cloudflare managed challenge" warning above; use a one-shot
-   out-of-browser request for that specific case instead, still saved to a file the same
-   way) — the file-to-file path, no script needed:
-   - Build the full task object *inside the page* (or with a couple of `browser_evaluate`
-     calls) as a single JS object holding `type`, `imagesBase64: [...]` (or
-     `htmlPageBase64`, etc.), and `metadata` — everything `create_task` needs.
-   - `browser_save_blob({expression: "JSON.stringify({...task object...})", path: "<scratch
-     path>/task.json"})` writes it straight to disk. The blob's bytes never appear in this
-     tool's response and never pass through your own context.
-   - `create_task(task_file="<scratch path>/task.json")` — the capmonster MCP reads the
-     JSON off disk itself and posts it verbatim. You never see or retype the blob.
-   - Then `get_task_result_wait(task_id=...)` as normal.
-2. **A standalone script** (Node/Playwright or plain HTTP client) — when `browser_save_blob`
-   isn't available, or the flow needs more control (a raw HTTP fetch of an HTML page rather
-   than a browser render, custom headers, a proxy): in one process, fetch/capture the
-   blob(s), base64 them, POST directly to the CapMonster REST API (`/createTask`, then poll
-   `/getTaskResult`), and print just the final solution/status. Run it per Step 9's guidance
-   on foreground execution with visible progress.
-
-Either way, the blob's bytes are generated on one side (the page, or the script's own fetch)
-and consumed on the other (a file `create_task` reads, or a direct API POST) — they never
-pass through a tool-call argument you had to type or copy by hand. The same applies to any
-other single-shot large field a vendor's docs call for (e.g. a full challenge JSON dump).
+Load the section **`extraction`**. In short: write a `detect()` function that pulls the parameters Step 5's docs list, run it on the live page with `browser_evaluate`, and check that every required field is present and has the shape the docs describe. All parameters must come from the same page state. A task that holds a large blob (page HTML, several images) is never typed into `create_task` by hand: it goes file-to-file (`browser_save_blob` + `create_task(task_file=…)`) or through a script. The section also has the probe script and the Cloudflare stale-capture traps.
 
 ## Step 7 — Create the task and poll (loop on error)
 
@@ -555,7 +256,7 @@ there only when no SDK fits (Step 9).
   result is a real solution, not an error. A **proxy-related error** comes back almost
   immediately — if it does and no proxy was supplied, ask the user for one and add it
   as the `proxyType`/`proxyAddress`/… fields *on the task object* (this is the solver
-  proxy — no `.mcp.json` edit, no restart; see "Two kinds of proxy"). (Still
+  proxy — no `.mcp.json` edit, no restart; see the `proxies` section). (Still
   "processing" after several polls is a mildly good sign, not a reason to abandon.)
   **`ERROR_CAPTCHA_UNSOLVABLE` on the first attempt, with parameters you've already
   verified are correct, is often transient** — confirmed live and repeatedly (5+ times
@@ -577,168 +278,20 @@ here — report the solution.
 
 ## Step 8 — Inject the solution and verify (in-session)
 
-Read the injection example in the vendor's docs (Step 5's page carries it); if there's
-no example, derive it from the widget. Apply it in the live patchright context with
-`browser_evaluate` / `browser_click`, then verify:
-
-| Solution shape | How it's applied | patchright tools |
-|---|---|---|
-| Cookie (AWS WAF `aws-waf-token`, DataDome, Imperva) | Seed into the real cookie jar so page JS reading `document.cookie` sees it, then reload | `browser_evaluate` (`document.cookie = ...`) or `browser_navigate` with cookie set |
-| Token into a hidden field + submit (reCAPTCHA v2/v3, most `*Task`) | Set `<textarea id="g-recaptcha-response">` (or equivalent), then submit | `browser_evaluate` to set + `browser_click`/`browser_evaluate` to submit |
-| Direct JS callback (Turnstile and widgets with a registered `callback`) | Call e.g. `window.turnstileCallback(token)` directly — **must run in the page's main world** | `browser_evaluate({expression:"window.turnstileCallback('<token>')", world:"main"})` (without `world:"main"` the callback is `undefined` — see the isolated-world note in "The two servers") |
-| DOM manipulation + synthetic events (Altcha, custom widgets) | Set hidden inputs + widget state, dispatch a synthetic `change`/`click` | `browser_evaluate` to set + `dispatchEvent`, or `browser_click` |
-| Click coordinates (`ComplexImageTask`, image-grid) | Real mouse clicks on returned cells | `browser_click` on the cells |
-
-**If a form submit via `browser_evaluate` (e.g. `form.submit()` or a JS `element.click()`
-on the submit button) doesn't seem to trigger the page's handler** — observed once live
-on `eznamka.sk`, where the form's own JS listener was apparently waiting for a real
-browser-originated click event and ignored the synthetic one — it's worth trying
-`browser_click` on the button instead of a JS-triggered click. Not a hard rule for every
-site (plenty of forms submit fine either way), just a thing to try if a submit silently
-does nothing.
-
-**Verify:** for cookie solves, seed + reload in the same context (this also verifies
-context/IP-bound tokens, since solver and reload share one context — add a proxy so the
-CapMonster solver and the browser share an IP if the token is IP-bound). For token/
-callback solves, re-read the hidden field's value or watch for the success
-state/navigation the page shows once the callback fires. If the captcha reappears, rule
-out (1) a wrong token/UA pairing, (2) a solver↔browser IP mismatch, and — for callback
-solves — (3) that the callback was invoked in **`world:"main"`** (an isolated-world call
-silently no-ops because the callback isn't defined there) before concluding the solve
-failed.
+Load the section **`injection`**. In short: read the injection example on the vendor's docs page (Step 5), apply the solution in the live patchright context (`browser_evaluate` / `browser_click`; a page-registered callback needs `world:"main"`, see "The two servers"), then verify that the page accepted it. If the captcha reappears, rule out a wrong token/UA pairing and a solver↔browser IP mismatch before concluding the solve failed.
 
 ## Step 9 — Move the solve into the user's code (only if asked)
 
-Mirror the flow you just verified in code the user owns: obtain the challenge parameters,
-create the task, collect the result, apply the solution, continue. Only the tooling changes.
-
-**Choose the client.**
-
-- **Use the official CapMonster SDK for the project's language.** The type's docs page (Step 5)
-  carries a worked example per supported language: take the package name and the request class
-  from it, and check them against the SDK's own README (repositories `capmonster-<language>-captcha-solver`
-  under `github.com/CapMonsterCloud`). Don't recall names from memory. The SDK already holds what you would otherwise copy by hand:
-  a request class per task type (the parameter list), the polling schedule and total
-  timeout tuned per task type, and typed errors. Build the request from the SDK's class and
-  let the SDK poll; don't re-create parameter dicts or polling next to it.
-- **Fall back to the REST API** ([createTask](https://docs.capmonster.cloud/docs/api/methods/create-task.txt),
-  [getTaskResult](https://docs.capmonster.cloud/docs/api/methods/get-task-result.txt)) when the
-  project's language has no SDK, or the SDK has no request class for the task type you need
-  (an SDK can lag the API), or the SDK does not fit the project's stack: its async or HTTP client
-  conflicts with the one the project uses (say, the project is built on `asyncio` with its own HTTP
-  layer or on synchronous code), a new dependency is not allowed, or it cannot apply a proxy or TLS
-  setting the project requires. Tell the user which reason applies. Either way, check the task type and every field name against
-  the per-type docs page (and cross-check with `get_task_parameters`): an SDK's parameter
-  names can differ from the API's.
-
-**Requirements for the code you write.**
-
-- **API key:** read it from the `CAPMONSTER_API_KEY` environment variable and pass it to the
-  client. Never hardcode it, never write a real key into a file the project commits, and
-  never put it into frontend or browser code — CapMonster calls run on the user's backend.
-- **Timeouts:** with an SDK, keep its per-type polling schedule and set only the HTTP
-  request timeout it exposes. With raw REST, take the first-request delay, polling interval
-  and total timeout for the task type from the same schedule the SDKs use — the per-type
-  docs page, or the SDK source, e.g. the Python SDK's
-  [`GetResultTimeouts.py`](https://github.com/CapMonsterCloud/capmonster-python-captcha-solver/blob/main/capmonstercloud_client/GetResultTimeouts.py)
-  — and fall back to the limits in the `get_task_result_wait` / `get_task_result` tool
-  descriptions if neither gives the type. Put polling in one wrapper function with a hard
-  overall deadline, and never poll in an unbounded loop.
-- **One User-Agent for the whole flow.** A captcha binds to a User-Agent in one of two places.
-  Some need the right UA already when the challenge is *initiated* (page load, widget init), so
-  you pass your UA to CapMonster in the task. Others do not care at initiation but check it when
-  you *submit*, and then the solution returns the UA to submit with. In practice both are the same
-  value: get the current one with `get_actual_user_agent` (in code: GET
-  `https://capmonster.cloud/api/useragent/actual`), set it once on the HTTP session or browser
-  before the first request (HTTP libraries send their own UA, e.g. `python-requests/…`, unless you
-  set one, for example `session.headers["User-Agent"] = ua`), so the page load and the submit carry
-  it, and also pass it as `userAgent` in the task when the type's docs page lists that field. If the solution
-  carries a `userAgent` (or `headers["User-Agent"]`), send every follow-up request that uses the
-  token with exactly that value (normally what you passed). If the user supplies their own UA
-  (their browser or session), use theirs throughout instead. A token paired with a different UA
-  is often rejected even though CapMonster solved it. Never invent a UA: take it from the
-  endpoint, the tool, the user or the solution.
-- **Per-run values:** the code must obtain one-time parameters (tokens, nonces, challenge
-  values) from the page on every run. Never copy values from the interactive session into
-  the code.
-- **Errors:** tell apart errors a retry cannot fix (bad key, no balance, invalid
-  parameters) from transient ones ([error list](https://docs.capmonster.cloud/docs/api/api-errors.txt));
-  retry a transient failure with a bounded number of attempts (Step 7: `ERROR_CAPTCHA_UNSOLVABLE`
-  is retried once with identical parameters).
-- **Browser only when the project needs one.** A backend that already has the parameters
-  needs no `patchright`, only the CapMonster client. If the project does drive a browser,
-  see below.
-
-**If the code drives a browser:**
-
-- Load the page with `patchright` (same stealth engine), do any gating interaction, run
-  the Step-6 `detect()`, call CapMonster (SDK or REST, per above) to create and collect the
-  task, then run the Step-8 `inject()` and continue.
-- Use `page.goto(url, timeout=60000)` and a short `page.wait_for_timeout(2000)` after
-  it, since some pages keep the network busy.
-- **A generated script cannot call `mcp__capmonster__*` or the patchright MCP tools** —
-  those exist only in this session. The script uses its own `patchright`/`playwright` +
-  the CapMonster client. Note the `world:"main"` MCP option has no direct script equivalent: in a
-  script, **vanilla `playwright`'s `page.evaluate` already runs in the main world**, so a
-  page-registered callback is callable directly; if the script uses the `patchright`
-  engine, pass its main-world flag (`page.evaluate(fn, arg, isolatedContext=false)`) for
-  the callback injection, mirroring what `world:"main"` did in-session.
-
-### Run scripts in the FOREGROUND with visible progress — never a silent long run
-
-When you execute a script or test *for the user* (as opposed to shipping code they'll
-run themselves), the user is watching a terminal and must be able to tell "it's working"
-from "it hung." A single long-running command that prints nothing for minutes is **not
-OK** — the user can't distinguish progress from a freeze, and can't tell how much longer.
-
-- **Run in the foreground, streaming output** — not detached/background where the user
-  waits blind. The user should see each step as it happens.
-- **Emit progress the whole way**: print before each network wait, print which
-  proxy/attempt you're on and how many remain (`Proxy 3/10 …`), print the taskId and
-  each poll. Every line is a "still alive" signal.
-- **Bound the wall-clock and say so up front.** Wrap runs in a timeout so nothing can
-  hang the session, and *tell the user the expected duration before you start*
-  ("testing 10 proxies, ~30s each, up to ~5 min — you'll see a line per proxy").
-- **Don't silently iterate a long list.** Curl-test first (see Step 1's proxy-testing
-  rule), shortlist, tell the user the plan, then run the short list with per-item output.
-- If something genuinely must run long, **narrate before launching** what will happen and
-  what the user will see — never leave them staring at a stalled prompt.
+Load the section **`code`**. In short: mirror the verified flow in the user's code with the official CapMonster SDK for the project's language (REST only when no SDK fits, and tell the user why), read the key from `CAPMONSTER_API_KEY`, use one User-Agent for the whole flow, and obtain one-time parameters from the page on every run. The section also covers timeouts, errors, browser-driven scripts, and running scripts for the user in the foreground with visible progress.
 
 ## Things to avoid
 
-- Don't reorder the steps or skip the Step-5 docs gate — no extraction code before docs.
-- Don't expect capmonster to load a page — it has no browser. All page work is patchright.
-- Don't hardcode a task type or its fields from memory/a previous session — reconfirm
-  via `get_supported_tasks` / `get_task_parameters` / `get_docs` every time.
-- Don't give up on an interaction-gated or edge-blocked page after one navigate.
-- Don't mix params from different page states — re-extract after any navigation.
-- Don't round-trip a large blob (`htmlPageBase64`, full-page HTML, a `ComplexImageTask`
-  with several images, or any other field/combined payload too big for a normal tool
-  response) through your own context via MCP tool calls — use `browser_save_blob` +
-  `create_task(task_file=...)`, or a script, to move it file-to-file instead (see Step 6).
-  This isn't a transport or server limit — it's you hand-typing a long base64 literal
-  into a tool-call argument, which risks a silently dropped/unclosed quote merging
-  several array elements into one (confirmed live: a 9-image `bls_3x3` task became
-  "Image count: 1" this way, then solved fine when sent file-to-file with the identical
-  payload — see `DEV_RESPONSE.md`).
-- Don't call `mcp__capmonster__*` or patchright tools from a generated script.
-- Don't call `browser_start` with a new `proxy` (or `userAgent`/`locale`/`channel`/other
-  launch-only option) expecting it to take effect on an already-running session — the OS
-  browser process was already launched with the old values on its command line (e.g.
-  `--proxy-server`), and a second `start()` call cannot retroactively change that. This
-  now raises an explicit error naming the conflicting option, rather than silently
-  keeping the old value (confirmed live pre-fix: the exit IP stayed unchanged after
-  passing a new proxy). `browser_close` first, then `browser_start` with the new option.
-- Don't build on a user-supplied proxy before curl-testing it (reachability, target
-  cert, latency) — a MITM/dead/slow proxy wastes solves and time.
-- Don't run a long test silently in the background — foreground it, stream progress,
-  bound it with a timeout, and tell the user the expected duration first.
-- Don't hardcode the API key in generated code, and never put it in frontend or browser
-  code; use `CAPMONSTER_API_KEY`.
-- Don't add `patchright` to a backend integration that already has its parameters; use only
-  the CapMonster client.
-- Don't replace `create_task` / `get_task_result_wait` with curl or requests in the session, and
-  don't write REST calls in project code when an SDK for the language exists and fits the project's stack.
-- Don't copy timings, limits or parameter lists into code or notes from memory. In project
-  code they come from the SDK (request classes, polling schedule); while working in this
-  session, from the tool descriptions, the docs page and `get_task_parameters`.
+- Don't reorder the steps or skip the Step-5 docs gate: no extraction code before docs.
+- Don't hardcode a task type, its fields, timings or limits from memory or a previous session. Reconfirm them with `get_supported_tasks`, `get_task_parameters` and `get_docs` every time.
+- Don't expect `capmonster` to load a page: it has no browser. All page work is patchright.
+- Don't give up on an interaction-gated or edge-blocked page after one navigate, and don't mix params from different page states.
+- Don't type or paste a large base64 blob into a tool call (section `extraction`).
+- Don't build on a user-supplied proxy before curl-testing it, and don't expect `browser_start` with a new proxy, `userAgent` or `locale` to change a running session (section `proxies`).
+- Don't run a long test silently in the background (section `code`).
+- Don't call `mcp__capmonster__*` or patchright tools from a generated script, don't hardcode the API key or put it in frontend or browser code, and don't add `patchright` to a backend that already has its parameters (section `code`).
+- Don't replace `create_task` / `get_task_result_wait` with curl or requests in the session, and don't write REST calls in project code when an SDK for the language exists and fits (section `code`).

@@ -231,9 +231,11 @@ Once connected, your LLM will have access to the following tools:
 - `get_actual_user_agent()`: Fetches a current Windows User-Agent to use as one consistent
   fingerprint across the browser and the solve task.
 - `get_balance()`: Checks your current CapMonster Cloud API balance.
-- `get_skill()`: Returns the full skill (the step-by-step procedure for solving a captcha with this
-  server). The same text is served as the MCP resource `skill://capmonster-mcp/SKILL.md`; the tool
-  is for clients that cannot read resources. Needs no API key.
+- `get_skill(section)`: Returns the skill: the core procedure without arguments, or one section
+  (`proxies`, `markers`, `extraction`, `injection`, `code`) that the core tells the agent to load at the
+  matching step; `section="all"` returns everything in one text. The same texts are the MCP resources
+  `skill://capmonster-mcp/SKILL.md` and `skill://capmonster-mcp/<section>.md`; the tool is for clients
+  that cannot read resources. Needs no API key.
 
 On connect the server also sends short `instructions` telling the agent to read the skill before
 its first captcha task.

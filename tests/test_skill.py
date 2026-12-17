@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -6,7 +7,14 @@ from fastmcp import Client
 
 from capmonster_mcp.middleware import KEYLESS_TOOLS, ApiKeyMiddleware
 from capmonster_mcp.server import get_skill, mcp
-from capmonster_mcp.skill import SKILL_URI, load_instructions, load_skill
+from capmonster_mcp.skill import (
+    SECTIONS,
+    SKILL_SECTION_URI,
+    SKILL_URI,
+    load_instructions,
+    load_skill,
+    load_skill_all,
+)
 from tests.test_tools import MINIMAL_SPEC
 
 SOURCE = Path(__file__).resolve().parent.parent / "capmonster_agent"
@@ -20,6 +28,30 @@ def no_key(monkeypatch):
 
 def test_skill_is_the_single_source_file():
     assert load_skill() == (SOURCE / "SKILL.md").read_text(encoding="utf-8")
+
+
+def section_file(name: str) -> str:
+    return (SOURCE / "skill" / f"{name}.md").read_text(encoding="utf-8")
+
+
+def test_sections_are_the_files_in_skill_dir():
+    on_disk = {p.stem for p in (SOURCE / "skill").glob("*.md")}
+    assert on_disk == set(SECTIONS)
+
+
+def test_core_table_lists_every_section_and_nothing_else():
+    core = load_skill()
+    named = set(re.findall(r"^\| `([a-z]+)` \|", core, flags=re.MULTILINE))
+    assert named == set(SECTIONS)
+
+
+def test_core_stays_small():
+    assert len(load_skill().encode("utf-8")) < 30000
+
+
+def test_all_is_core_plus_sections_in_order():
+    expected = "\n\n---\n\n".join([load_skill(), *(section_file(n) for n in SECTIONS)])
+    assert load_skill_all() == expected
 
 
 def test_instructions_are_three_to_five_lines():
@@ -57,7 +89,38 @@ async def test_get_skill_tool_matches_resource_and_needs_no_key():
 
 
 async def test_get_skill_function_returns_skill():
-    assert await get_skill() == load_skill()
+    assert await get_skill("") == load_skill()
+
+
+@pytest.mark.parametrize("name", SECTIONS)
+async def test_section_via_tool_and_resource_matches_file(name):
+    async with Client(mcp) as client:
+        result = await client.call_tool("get_skill", {"section": name})
+        assert result.content[0].text == section_file(name)
+        contents = await client.read_resource(SKILL_SECTION_URI.format(name=name))
+        assert contents[0].text == section_file(name)
+
+
+async def test_section_name_is_trimmed_and_case_insensitive():
+    assert await get_skill(" Proxies ") == section_file("proxies")
+
+
+async def test_get_skill_all_via_tool():
+    async with Client(mcp) as client:
+        result = await client.call_tool("get_skill", {"section": "all"})
+        assert result.content[0].text == load_skill_all()
+
+
+async def test_get_skill_unknown_section_is_an_error():
+    async with Client(mcp) as client:
+        with pytest.raises(Exception, match="Unknown section 'nope'"):
+            await client.call_tool("get_skill", {"section": "nope"})
+
+
+async def test_section_resources_are_listed():
+    async with Client(mcp) as client:
+        listed = {str(r.uri) for r in await client.list_resources()}
+    assert {SKILL_SECTION_URI.format(name=n) for n in SECTIONS} <= listed
 
 
 async def test_middleware_lets_keyless_tool_through_without_key():

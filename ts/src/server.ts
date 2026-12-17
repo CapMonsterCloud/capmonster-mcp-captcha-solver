@@ -5,7 +5,18 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { apiPost, pollTaskResult, pollTaskResultWait, USER_AGENT_URL } from "./capmonster.js";
-import { loadInstructions, loadPrompts, loadSkill, renderPrompt, SKILL_URI } from "./agent-docs.js";
+import {
+  loadInstructions,
+  loadPrompts,
+  loadSkill,
+  loadSkillSection,
+  renderPrompt,
+  SKILL_SECTIONS,
+  SKILL_SECTIONS_DESCRIPTION,
+  SKILL_URI,
+  skillSectionUri,
+  skillText,
+} from "./agent-docs.js";
 import { API_KEY_ENV, LEGACY_KEY_WARNING, loadSettings } from "./config.js";
 import { DOCS_ALLOWED_HOSTS, DOCS_CHUNK_SIZE, getDocs, ToolError } from "./docs.js";
 import { getSupportedTasks, getTaskParameters } from "./tasks.js";
@@ -61,8 +72,7 @@ export function createServer(): McpServer {
     SKILL_URI,
     {
       title: "CapMonster skill (procedure for solving captchas)",
-      description:
-        "Step-by-step procedure for analyzing a captcha-protected page and solving it with this server. Read it before the first captcha task.",
+      description: `Core procedure for analyzing a captcha-protected page and solving it with this server. Read it before the first captcha task; it says when to load each section (${skillSectionUri("<section>")}).`,
       mimeType: "text/markdown",
     },
     async (uri) => ({
@@ -70,19 +80,50 @@ export function createServer(): McpServer {
     }),
   );
 
+  for (const section of SKILL_SECTIONS) {
+    server.registerResource(
+      `capmonster-mcp-skill-${section}`,
+      skillSectionUri(section),
+      {
+        title: `CapMonster skill section: ${section}`,
+        description: SKILL_SECTIONS_DESCRIPTION[section],
+        mimeType: "text/markdown",
+      },
+      async (uri) => ({
+        contents: [{ uri: uri.href, mimeType: "text/markdown", text: loadSkillSection(section) }],
+      }),
+    );
+  }
+
   server.registerTool(
     "get_skill",
     {
       title: "Get CapMonster skill",
       annotations: LOCAL_READ_ONLY_TOOL,
-      description: `Return the full CapMonster skill (SKILL.md): the step-by-step procedure for
-analyzing a captcha-protected page and solving it with this server.
+      description: `Return the CapMonster skill: the step-by-step procedure for analyzing a
+captcha-protected page and solving it with this server.
 
-Read it before the first captcha task. It is the same text as the MCP resource
-${SKILL_URI}; use this tool if your client cannot read resources. Needs no API key.`,
-      inputSchema: {},
+Read it before the first captcha task. Without arguments it returns the core
+procedure; the core says when to load each section (get_skill with section=...).
+section="all" returns everything in one text. The same texts are the MCP resources
+${SKILL_URI} and ${skillSectionUri("<section>")}; use this tool if your client
+cannot read resources. Needs no API key.`,
+      inputSchema: {
+        section: z
+          .string()
+          .optional()
+          .describe(
+            `Empty: the core procedure. One of ${SKILL_SECTIONS.join(", ")}: that section. 'all': the core and every section in one text.`,
+          ),
+      },
     },
-    async () => textResult(loadSkill()),
+    async ({ section }) => {
+      try {
+        return textResult(skillText(section));
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
   );
 
   // Prompts are user-started scenarios (slash commands in clients that support them).
