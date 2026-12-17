@@ -44,7 +44,7 @@ This file is the core of the skill. The details of five steps live in sections y
 
 Load a section with `get_skill(section="<name>")`, or read the resource `skill://capmonster-mcp/<name>.md`. `get_skill(section="all")` returns the core and every section as one text.
 
-If you read this skill as a plain file, without the MCP tools, the sections are files next to it: `skill/<name>.md`, for example https://raw.githubusercontent.com/CapMonsterCloud/capmonster-mcp-captcha-solver/main/capmonster_agent/skill/proxies.md.
+If you read this skill from a file or a URL because the `capmonster` server is not connected yet, the sections are files next to it: `skill/<name>.md`, for example https://raw.githubusercontent.com/CapMonsterCloud/capmonster-mcp-captcha-solver/main/capmonster_agent/skill/proxies.md. This procedure is written for the `capmonster` and `patchright` MCP tools. If you will not have them, follow `SKILL_NO_MCP.md` in the same folder instead of this skill.
 
 ## The two servers (roles, never conflated)
 

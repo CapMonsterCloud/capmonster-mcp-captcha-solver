@@ -76,7 +76,7 @@ create the task, collect the result, apply the solution, continue. Only the tool
   the CapMonster client. Note the `world:"main"` MCP option has no direct script equivalent: in a
   script, **vanilla `playwright`'s `page.evaluate` already runs in the main world**, so a
   page-registered callback is callable directly; if the script uses the `patchright`
-  engine, pass its main-world flag (`page.evaluate(fn, arg, isolatedContext=false)`) for
+  engine, pass its main-world flag (`isolated_context=False` in Python, `isolatedContext: false` in Node.js) for
   the callback injection, mirroring what `world:"main"` did in-session.
 
 ### Run scripts in the FOREGROUND with visible progress — never a silent long run
