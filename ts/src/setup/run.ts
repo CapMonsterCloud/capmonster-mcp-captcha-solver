@@ -115,7 +115,7 @@ export async function runSetup(options: SetupOptions, d: Deps): Promise<SetupRep
   }
   let location: string;
   try {
-    location = adapter.location(d, scope);
+    location = await adapter.location(d, scope);
   } catch (error) {
     add({ step: "client", status: "error", message: (error as Error).message }, "fail");
     return finish(adapter.id, scope);

@@ -61,6 +61,15 @@ function fake(
     cwd: "/work",
     interactive: over.interactive ?? false,
     exists: async (path) => files.has(path) || [...files.keys()].some((name) => name.startsWith(`${path}/`)),
+    listDir: async (path) => {
+      const prefix = `${path}\\`;
+      const names = new Set<string>();
+      for (const name of files.keys()) {
+        const rest = name.startsWith(prefix) ? name.slice(prefix.length) : name.startsWith(`${path}/`) ? name.slice(path.length + 1) : null;
+        if (rest) names.add(rest.split(/[\\/]/)[0]);
+      }
+      return [...names];
+    },
     readFile: async (path) => {
       const text = files.get(path);
       if (text === undefined) throw new Error(`ENOENT ${path}`);
@@ -215,6 +224,62 @@ test("claude-desktop on Windows wraps npx in cmd /c and uses %APPDATA%", async (
   const written = JSON.parse(f.files.get(file) as string);
   assert.deepEqual(written.mcpServers.capmonster.args.slice(0, 3), ["/c", "npx", "-y"]);
   assert.equal(written.mcpServers.capmonster.command, "cmd");
+});
+
+const WIN_ENV = {
+  CAPMONSTER_API_KEY: KEY,
+  APPDATA: "C:\\Users\\u\\AppData\\Roaming",
+  LOCALAPPDATA: "C:\\Users\\u\\AppData\\Local",
+};
+const MSIX_FILE = "C:\\Users\\u\\AppData\\Local\\Claude-Data\\claude_pzs8sxrjxfjjc\\claude_desktop_config.json";
+
+test("claude-desktop on Windows writes to the MSIX data folder when it exists", async () => {
+  const f = fake({
+    platform: "win32",
+    env: WIN_ENV,
+    files: { [MSIX_FILE]: JSON.stringify({ mcpServers: { other: { command: "x" } } }) },
+  });
+  const report = await runSetup(options({ agent: "claude-desktop" }), f.deps);
+  assert.equal(report.exitCode, 0);
+  assert.equal(f.writes.length, 1);
+  assert.equal(f.writes[0].path, MSIX_FILE);
+  const written = JSON.parse(f.writes[0].content);
+  assert.ok(written.mcpServers.other, "other entries stay");
+  assert.ok(written.mcpServers.capmonster && written.mcpServers.patchright);
+  assert.match(step(report, "client")?.message ?? "", /Claude-Data/);
+});
+
+test("claude-desktop on Windows: an MSIX folder without a config file gets the file", async () => {
+  const dir = "C:\\Users\\u\\AppData\\Local\\Claude-Data\\claude_pzs8sxrjxfjjc\\settings.json";
+  const f = fake({ platform: "win32", env: WIN_ENV, files: { [dir]: "{}" } });
+  const report = await runSetup(options({ agent: "claude-desktop" }), f.deps);
+  assert.equal(report.exitCode, 0);
+  assert.equal(f.writes[0].path, MSIX_FILE);
+});
+
+test("claude-desktop on Windows: several data folders, the one with a config wins", async () => {
+  const other = "C:\\Users\\u\\AppData\\Local\\Claude-Data\\claude_other\\settings.json";
+  const f = fake({ platform: "win32", env: WIN_ENV, files: { [other]: "{}", [MSIX_FILE]: "{}" } });
+  const report = await runSetup(options({ agent: "claude-desktop" }), f.deps);
+  assert.equal(report.exitCode, 0);
+  assert.equal(f.writes[0].path, MSIX_FILE);
+});
+
+test("claude-desktop on Windows: ambiguous data folders stop with a pointer to Edit Config", async () => {
+  const a = "C:\\Users\\u\\AppData\\Local\\Claude-Data\\claude_a\\claude_desktop_config.json";
+  const b = "C:\\Users\\u\\AppData\\Local\\Claude-Data\\claude_b\\claude_desktop_config.json";
+  const f = fake({ platform: "win32", env: WIN_ENV, files: { [a]: "{}", [b]: "{}" } });
+  const report = await runSetup(options({ agent: "claude-desktop" }), f.deps);
+  assert.equal(report.exitCode, 1);
+  assert.match(step(report, "client")?.message ?? "", /Edit Config/);
+  assert.equal(f.writes.length, 0);
+});
+
+test("claude-desktop on Windows without Claude-Data keeps the %APPDATA% file", async () => {
+  const f = fake({ platform: "win32", env: WIN_ENV });
+  const report = await runSetup(options({ agent: "claude-desktop" }), f.deps);
+  assert.equal(report.exitCode, 0);
+  assert.match(f.writes[0].path, /AppData.Roaming.Claude.claude_desktop_config\.json$/);
 });
 
 test("claude-desktop is not available on Linux", async () => {

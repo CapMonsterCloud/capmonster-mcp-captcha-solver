@@ -41,7 +41,7 @@ to run itself (`--runtime python` registers `uvx capmonster-mcp` instead of `npx
 | Codex | `codex` | `user` | `codex mcp add` |
 | Cursor | `cursor` | `user`, `project` | `~/.cursor/mcp.json`, `.cursor/mcp.json` |
 | VS Code | `vscode` | `project` | `.vscode/mcp.json`, the key is asked for at start |
-| Claude Desktop | `claude-desktop` | `user` | `claude_desktop_config.json` (macOS, Windows) |
+| Claude Desktop | `claude-desktop` | `user` | `claude_desktop_config.json` (macOS, Windows; for the MSIX build on Windows the file in `%LOCALAPPDATA%\Claude-Data\claude_*`) |
 
 - **VS Code and Claude Desktop.** For VS Code, setup writes only the project file `.vscode/mcp.json`;
   the per-user `mcp.json` (command "MCP: Open User Configuration") is not written, so `--scope user`
