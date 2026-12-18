@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { constants } from "node:fs";
-import { access, chmod, copyFile, mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { access, chmod, copyFile, mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -198,6 +198,7 @@ export function realDeps(interactive: boolean): Deps {
     cwd: process.cwd(),
     interactive,
     exists,
+    listDir: (path) => readdir(path).catch(() => []),
     readFile: (path) => readFile(path, "utf8"),
     async writeFile(path, content, secret) {
       await mkdir(dirname(path), { recursive: true });

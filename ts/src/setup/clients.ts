@@ -40,7 +40,7 @@ export interface ClientAdapter {
   windowsCmdWrapper: boolean;
   restartHint: string;
   detect(d: Deps): Promise<boolean>;
-  location(d: Deps, scope: Scope): string;
+  location(d: Deps, scope: Scope): Promise<string>;
   /** a literal key for the user scope, a reference for a file that gets committed */
   keyValueFor(scope: Scope, key: string): string;
   inspect(d: Deps, scope: Scope, name: string): Promise<Existing>;
@@ -80,7 +80,7 @@ function nativeCli(opts: {
     async detect(d) {
       return (await d.which(opts.binary)) !== null;
     },
-    location(_d, scope) {
+    async location(_d, scope) {
       return `${opts.label} (${scope} scope, managed by \`${opts.binary} mcp\`)`;
     },
     async inspect(d, scope, name) {
@@ -166,7 +166,7 @@ interface JsonClientDef {
   windowsCmdWrapper: boolean;
   restartHint: string;
   rootKey: "mcpServers" | "servers";
-  file(d: Deps, scope: Scope): string | null;
+  file(d: Deps, scope: Scope): string | null | Promise<string | null>;
   keyRef: string;
   entry(launch: LaunchSpec, env: Record<string, string> | undefined): Record<string, unknown>;
   detect(d: Deps): Promise<boolean>;
@@ -198,8 +198,8 @@ async function readJson(d: Deps, file: string): Promise<JsonFile> {
 }
 
 function jsonClient(def: JsonClientDef): ClientAdapter {
-  const resolve = (d: Deps, scope: Scope): string => {
-    const file = def.file(d, scope);
+  const resolve = async (d: Deps, scope: Scope): Promise<string> => {
+    const file = await def.file(d, scope);
     if (!file) throw new Error(`${def.label} is not available on this system.`);
     return file;
   };
@@ -211,9 +211,9 @@ function jsonClient(def: JsonClientDef): ClientAdapter {
     restartHint: def.restartHint,
     keyValueFor: (scope, key) => (scope === "project" ? def.keyRef : key),
     detect: def.detect,
-    location: (d, scope) => def.file(d, scope) ?? "not available on this system",
+    location: async (d, scope) => (await def.file(d, scope)) ?? "not available on this system",
     async inspect(d, scope, name) {
-      const { data } = await readJson(d, resolve(d, scope));
+      const { data } = await readJson(d, await resolve(d, scope));
       const servers = data[def.rootKey];
       const entry =
         typeof servers === "object" && servers !== null
@@ -235,7 +235,7 @@ function jsonClient(def: JsonClientDef): ClientAdapter {
       };
     },
     async apply(d, scope, items) {
-      const file = resolve(d, scope);
+      const file = await resolve(d, scope);
       const { data, existed } = await readJson(d, file);
       const current = data[def.rootKey];
       const servers: Record<string, unknown> =
@@ -294,15 +294,31 @@ const vscode = jsonClient({
   detect: async (d) => (await d.exists(pathFor(d).join(d.cwd, ".vscode"))) || (await d.which("code")) !== null,
 });
 
-function claudeDesktopFile(d: Deps): string | null {
+const DESKTOP_CONFIG = "claude_desktop_config.json";
+
+/**
+ * Where Claude Desktop reads its config.
+ * macOS: Application Support. Windows: the MSIX build keeps its data in %LOCALAPPDATA%\\Claude-Data\\claude_<package family>\\
+ * and does not read %APPDATA%\\Claude; the classic installer still uses %APPDATA%\\Claude.
+ */
+async function claudeDesktopFile(d: Deps): Promise<string | null> {
   if (d.platform === "darwin") {
-    return posix.join(d.home, "Library", "Application Support", "Claude", "claude_desktop_config.json");
+    return posix.join(d.home, "Library", "Application Support", "Claude", DESKTOP_CONFIG);
   }
-  if (d.platform === "win32") {
-    const base = d.env.APPDATA ?? win32.join(d.home, "AppData", "Roaming");
-    return win32.join(base, "Claude", "claude_desktop_config.json");
-  }
-  return null; // no official Claude Desktop for Linux
+  if (d.platform !== "win32") return null; // no official Claude Desktop for Linux
+  const classic = win32.join(d.env.APPDATA ?? win32.join(d.home, "AppData", "Roaming"), "Claude", DESKTOP_CONFIG);
+  const dataRoot = win32.join(d.env.LOCALAPPDATA ?? win32.join(d.home, "AppData", "Local"), "Claude-Data");
+  const folders = (await d.listDir(dataRoot)).filter((name) => /^claude_/i.test(name));
+  if (folders.length === 0) return classic;
+  const candidates = folders.map((name) => win32.join(dataRoot, name, DESKTOP_CONFIG));
+  const present: string[] = [];
+  for (const candidate of candidates) if (await d.exists(candidate)) present.push(candidate);
+  const pool = present.length > 0 ? present : candidates;
+  if (pool.length === 1) return pool[0];
+  throw new Error(
+    `Found several Claude Desktop data folders (${pool.join(", ")}). Open Settings > Developer > Edit Config in the app, ` +
+      "see which file it opens and edit that one by hand.",
+  );
 }
 
 const claudeDesktop = jsonClient({
@@ -310,13 +326,14 @@ const claudeDesktop = jsonClient({
   label: "Claude Desktop",
   scopes: ["user"],
   windowsCmdWrapper: true,
-  restartHint: "Quit Claude Desktop completely and start it again.",
+  restartHint:
+    "Quit Claude Desktop completely and start it again. If the servers do not appear, open Settings > Developer > Edit Config: it opens the file the app reads.",
   rootKey: "mcpServers",
   file: (d) => claudeDesktopFile(d),
   keyRef: `\${${KEY_ENV}}`,
   entry: (launch, env) => ({ command: launch.command, args: launch.args, ...(env ? { env } : {}) }),
   detect: async (d) => {
-    const file = claudeDesktopFile(d);
+    const file = await claudeDesktopFile(d).catch(() => null);
     if (!file) return false;
     return d.exists(pathFor(d).dirname(file));
   },

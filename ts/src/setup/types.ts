@@ -81,6 +81,8 @@ export interface Deps {
   cwd: string;
   interactive: boolean;
   exists(path: string): Promise<boolean>;
+  /** names of the entries in a directory; an empty list when it does not exist */
+  listDir(path: string): Promise<string[]>;
   readFile(path: string): Promise<string>;
   /** atomic write; `secret` makes the file readable by the owner only */
   writeFile(path: string, content: string, secret: boolean): Promise<void>;
